@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 
 interface InsufficientCreditsBannerProps {
@@ -13,6 +13,12 @@ export const InsufficientCreditsBanner: React.FC<InsufficientCreditsBannerProps>
   available,
   creditType,
 }) => {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    navigate('/pricing');
+  }, [navigate]);
+
   return (
     <div
       role="alert"

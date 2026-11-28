@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
@@ -27,6 +27,42 @@ import { BotanicalDivider, OccasionMotif } from '../components/Ornaments';
 import { ExamplePreviewModal } from '../components/ExamplePreviewModal';
 import { FlowingPeacock } from '../components/FlowingPeacock';
 import { PricingCards } from '../components/PricingCards';
+import type { PricingTier } from '../types';
+
+const PAID_PACKS: PricingTier[] = [
+  {
+    id: 'image_pack_5',
+    name: 'Image Pack',
+    priceLabel: '₹249',
+    cadence: '5 image credits',
+    description: '5 image credits for your invitation cards. Credits never expire.',
+    features: ['5 card image credits', '1 free regeneration per card', 'Credits never expire'],
+    ctaLabel: 'Buy now',
+    comingSoon: false,
+  },
+  {
+    id: 'video_invite_30s',
+    name: 'Video Invite 30 sec',
+    badge: 'Popular',
+    priceLabel: '₹899',
+    cadence: '3 cards (images + videos)',
+    description: '3 cards with both images and 10-second videos. Credits never expire.',
+    features: ['3 image credits + 3 video credits', '3-card animated invitation', 'Credits never expire'],
+    ctaLabel: 'Buy now',
+    highlighted: true,
+    comingSoon: false,
+  },
+  {
+    id: 'video_invite_1m',
+    name: 'Video Invite 1 min',
+    priceLabel: '₹1,799',
+    cadence: '6 cards (fixed)',
+    description: '6 cards with both images and 10-second videos. Fixed 6-card invite.',
+    features: ['6 image credits + 6 video credits', 'Fixed 6-card animated invitation', 'Credits never expire'],
+    ctaLabel: 'Buy now',
+    comingSoon: false,
+  },
+];
 
 /**
  * Manual position & size controls for the Hero peacock.
@@ -46,6 +82,7 @@ const HERO_DECOR_POSITIONS = {
 };
 
 export function HomePage() {
+  const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<'All' | InvitationCategory>('All');
   const [activePreview, setActivePreview] = useState<SampleExample | null>(null);
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
@@ -585,6 +622,16 @@ export function HomePage() {
 
           <div className="mt-12">
             <PricingCards tiers={PRICING_TIERS} onNotifyClick={scrollToWaitlist} />
+          </div>
+
+          <div className="mt-12">
+            <h3 className="mb-6 text-center font-site-serif text-2xl font-semibold text-peacock">
+              Paid Credit Packs
+            </h3>
+            <PricingCards
+              tiers={PAID_PACKS}
+              onBuyClick={() => navigate('/pricing')}
+            />
           </div>
         </div>
       </section>
