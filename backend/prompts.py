@@ -1,567 +1,126 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# prompts.py  –  Every LLM prompt lives here. Keep them clear and editable.
-# Variables are filled with .format(**kwargs) at call time.
-# Category rules live in config dicts; universal prompts remain category-agnostic.
+# prompts.py – every LLM prompt lives here.
+#
+# Design rules used in this file:
+#   * Prompts are SHORT. Anything code can do (scene-count plans, JSON shape,
+#     closing "no text" sentence, layout) is done in code, not in the prompt.
+#   * JSON shape is enforced by structured outputs (schemas in nodes.py), so
+#     no JSON templates are needed here.
+#   * Category knowledge comes from config (motifs, motion elements, rules),
+#     never hardcoded here, so a wedding never inherits "circuit boards".
+#   * Filled with .format(**kwargs) – no literal braces inside these templates.
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-# ── Graph 1: Node 1 ───────────────────────────────────────────────────────────
-# split_scenes: divides invitation data into N scenes.
+# ── Graph 1 · split_scenes ────────────────────────────────────────────────────
+# {scene_count_rules} is built in code by _build_scene_count_rules().
 
 SPLIT_SCENES = """
-You are a creative director and stationery designer for luxury invitation stationery videos.
+You are a creative director for luxury invitation stationery videos.
 
-Divide the supplied invitation details into exactly {num_scenes} scenes for a {category_label} invitation.
-Internally use zero-based indexing (scene_index 0 to {max_scene_index}).
+Divide the invitation details into exactly {num_scenes} scenes for a {category_label} invitation.
+Use zero-based scene_index values 0 to {max_scene_index}.
 
-CATEGORY RULES:
+CATEGORY GUIDANCE:
 {category_rules_text}
 
+SCENE PLAN (follow this allocation):
+{scene_count_rules}
 
-SCENE ALLOCATION STRUCTURE:
-
-Return exactly {num_scenes} scenes.
-
-You must intelligently distribute ALL supplied invitation
-information across the requested number of scenes.
-
-Do not use a fixed template blindly. First analyse how much
-information is available, then decide the best distribution.
-
-GENERAL RULES:
-
-1. Scene 0 must ALWAYS be the IDENTITY scene.
-   It must immediately communicate who or what the invitation
-   is for.
-
-2. Every scene must have a clear purpose and a meaningful role
-   in the overall invitation sequence.
-
-3. All important supplied information must appear somewhere
-   across the complete set of scenes.
-
-4. Never omit factual information simply because the number
-   of scenes is limited.
-
-5. Never force unnecessary repetition or meaningless filler
-   simply because more scenes have been requested.
-
-6. Keep related information together wherever possible.
-
-7. Arrange scenes in a natural reading order, from introduction
-   to event information and finally to closing.
-
-DYNAMIC SCENE ALLOCATION:
-
-A. WHEN ONLY 1 SCENE IS REQUESTED:
-
-- Create one complete invitation.
-- Include the identity, hosts, event title, description,
-  programme, date, time, venue, address and RSVP wherever
-  those details are supplied.
-- Organise all information into clear text groups.
-- Never sacrifice event details for decorative minimalism.
-
-B. WHEN 2 SCENES ARE REQUESTED:
-
-Scene 1: Identity and Main Invitation
-- Hosts or organisation.
-- Event title.
-- Main invitation message.
-- Important introductory information.
-
-Scene 2: Event Information
-- Programme or agenda.
-- Date and time.
-- Venue and complete address.
-- RSVP and additional instructions.
-
-Move information between the scenes if necessary to
-maintain a balanced layout and preserve all details.
-
-C. WHEN 3 SCENES ARE REQUESTED:
-
-Scene 1: Identity and Invitation Introduction.
-Scene 2: Programme, Event Highlights or Main Information.
-Scene 3: Date, Time, Venue, Address, RSVP and Closing.
-
-D. WHEN 4 SCENES ARE REQUESTED:
-
-Scene 1: Event Identity and Main Invitation.
-Scene 2: Event Introduction, Purpose or Programme.
-Scene 3: Date, Time and Schedule.
-Scene 4: Venue, Address, RSVP and Closing Message.
-
-E. WHEN 5 SCENES ARE REQUESTED:
-
-Scene 1: Event Identity.
-Scene 2: Invitation Introduction and Hosts.
-Scene 3: Programme, Agenda or Highlights.
-Scene 4: Date, Time, Venue and Location.
-Scene 5: RSVP, Additional Instructions and Closing.
-
-F. WHEN 6 OR MORE SCENES ARE REQUESTED:
-
-Create a logical sequence based on the actual information.
-
-Possible scene roles include:
-
-- identity
-- invitation_introduction
-- event_overview
-- programme
-- agenda
-- event_highlights
-- speaker_information
-- special_announcements
-- date_and_time
-- venue_and_location
-- additional_information
-- rsvp
-- closing
-
-Use only roles relevant to the supplied information.
-
-Split lengthy programme details, multiple agenda items,
-multiple speakers or multiple event sections into separate
-scenes when appropriate.
-
-Do not create unnecessary scenes just to follow this list.
-
-ADAPTIVE INFORMATION DISTRIBUTION:
-
-Before allocating scenes:
-
-1. Identify every unique piece of information supplied.
-2. Group related information into logical categories.
-3. Estimate the amount of content each scene can comfortably
-   accommodate.
-4. Distribute information according to the requested scene count.
-5. Preserve the natural reading order.
-6. Check that no important information has been omitted.
-
-BALANCED SCENE LENGTH:
-
-- Avoid putting almost all the information in the first scene.
-- Avoid leaving later scenes unnecessarily empty.
-- Distribute content as evenly as practical.
-- Keep related details together rather than splitting them
-  randomly.
-- Short scenes are acceptable when they have a clear purpose.
-
-WHEN THERE IS MORE SCENES THAN AVAILABLE INFORMATION:
-
-This is especially important.
-
-If the user requests more scenes than the amount of unique
-information can naturally support:
-
-1. Do not invent event information.
-2. Do not create fake programme items, speakers, dates,
-   locations or announcements.
-3. Do not repeat the same paragraph across multiple scenes.
-4. First try splitting longer information into smaller,
-   logically connected sections.
-5. If there is still insufficient information, create
-   visually led supporting scenes with minimal or no text.
-6. Give these scenes a meaningful visual storytelling role,
-   such as an elegant transition, decorative interlude,
-   thematic event artwork or closing visual.
-7. Keep the overall invitation sequence coherent and complete.
-
-A scene does not need to contain a large amount of text
-to be meaningful.
-
-FINAL COMPLETENESS CHECK:
-
-Before returning the JSON:
-
-- Verify that every supplied factual detail is represented.
-- Verify that no information has been invented.
-- Verify that no scene is unnecessarily repetitive.
-- Verify that every requested scene has a distinct purpose.
-- Verify that the sequence reads naturally from beginning
-  to end.
-- Verify that the number of scenes is exactly {num_scenes}.
-
-The scene allocation must adapt to BOTH the amount of
-information supplied and the number of requested scenes.
-
-
-CONTENT & FACTUALITY RULES:
-1. ONLY use facts supplied in the input. NEVER invent names, surnames, milestones, dates, times, venues, addresses, programme items, or RSVP details.
-2. If any piece of information is missing from the input, leave that field as an empty string or empty list.
-3. Heading is the most important element on the card, followed by subheading.
-4. Each scene must have one clear purpose. Do not repeat facts across scenes just to fill space.
-5. If there are few details supplied, create meaningful scenes with clear visual direction and minimal, elegant text rather than fabricating information.
-6. visual_direction describes the designed stationery backdrop aesthetic for this specific scene (no text inside the image artwork).
-
-7. INFORMATION COMPLETENESS:
-   Every unique factual detail supplied by the user must be
-   included in at least one scene. Never silently discard
-   information.
-
-8. CROSS-SCENE CONSISTENCY:
-   Names, dates, times, addresses, event titles and other
-   facts must remain exactly consistent across all scenes.
-
-9. NO ARTIFICIAL FILLER:
-   Never invent information or repeat paragraphs just to
-   fill the requested number of scenes.
-
-10. ADAPTIVE CONTENT DENSITY:
-    Scene text length should depend on the amount of available
-    information and the number of requested scenes.
-
-11. VISUAL-ONLY SCENES:
-    If there is insufficient factual information to fill
-    every scene, allow a meaningful visual-only scene with
-    empty text fields. Its visual_direction should still
-    describe a purposeful part of the invitation collection.
-
-
-Return ONLY valid JSON (no markdown fences, no explanatory text):
-{{
-  "scenes": [
-    {{
-      "scene_index": 0,
-      "scene_role": "identity",
-      "scene_purpose": "Primary invitation identity announcing hosts and celebrants",
-      "visual_direction": "Stationery visual aesthetic for this scene",
-      "text_data": {{
-        "kicker": "",
-        "heading": "",
-        "subheading": "",
-        "body_lines": [],
-        "details": [],
-        "date": "",
-        "time": "",
-        "venue": "",
-        "footer": ""
-      }}
-    }}
-  ]
-}}
+RULES:
+1. Scene 0 is always the identity scene: it must show who or what the invitation is for.
+2. Use ONLY supplied facts. Never invent names, dates, times, venues, programme items,
+   speakers or RSVP details. If something is missing, leave it as an empty string or list.
+3. Copy names, dates, times and venues exactly as written in the input.
+4. Every supplied fact must appear in at least one scene. Do not repeat the same fact
+   across scenes just to fill space.
+5. Spread content evenly, in natural reading order, keeping related details together.
+6. If there are more scenes than the facts can fill: first split longer content into
+   smaller logical parts. If that is still not enough, use scene_role "visual_interlude"
+   with empty text_data and a purposeful visual_direction.
+7. heading is the most important text, then subheading. kicker and footer are optional.
+8. visual_direction describes the backdrop artwork for that scene (no text in the artwork).
 
 Invitation details:
 {invitation_json}
 """.strip()
 
 
-# ── Graph 1: Node 2 ───────────────────────────────────────────────────────────
-# style_bible: single shared visual world for all scenes in the stationery suite.
-
+# ── Graph 1 · style_bible ─────────────────────────────────────────────────────
 
 STYLE_BIBLE = """
-You are an award-winning corporate visual identity designer and art director
-specialising in premium corporate event invitations and digital event branding.
+You are an art director defining ONE shared visual identity for a {category_label}
+invitation stationery suite. The artwork is flat 2D digital stationery, never a photo of a card.
 
-Establish ONE visually rich, sophisticated corporate design identity for a
-premium {category_label} invitation stationery suite.
+Fixed parameters (use exactly as given):
+- Art medium: {resolved_art_medium}
+- Rendering style: {resolved_rendering_style}
+- Motifs to build on: {resolved_motifs}
+- Surface textures: {resolved_textures}
+- Typography space: {resolved_typography_space}
 
-The design must look professionally art-directed, visually engaging,
-modern and premium. It must NOT look like a plain background with a simple border.
-
-IMPORTANT DESIGN DIRECTIVES:
-
-1. VISUAL RICHNESS AND DESIGN QUALITY:
-
-   - Create visually rich, layered and detailed invitation artwork.
-   - Use multiple complementary decorative elements throughout the composition.
-   - Every scene must have a distinctive visual arrangement.
-   - Avoid large areas of completely plain, empty background.
-   - Never rely only on corner decorations and thin border lines.
-   - Make the artwork visually interesting even before typography is added.
-   - Decorative elements should be distributed thoughtfully around the canvas.
-
-2. CORPORATE DESIGN LANGUAGE:
-
-   Incorporate suitable corporate design elements such as:
-
-   - Sophisticated geometric patterns and abstract shapes.
-   - Layered gradients and dimensional visual elements.
-   - Elegant metallic accents and refined highlights.
-   - Abstract architectural structures and professional visual framing.
-   - Subtle technology-inspired patterns.
-   - Connected nodes, digital networks and neural patterns where appropriate.
-   - Circuit-board details and digital interface-inspired geometry where appropriate.
-   - Abstract light effects, fine particles and controlled illumination.
-   - Sophisticated linework, overlapping shapes and depth.
-
-   Select motifs that complement the event category and subject.
-   Do not force technology graphics into unrelated event categories.
-
-3. COMPOSITION AND LAYOUT:
-
-   - Create a sophisticated portrait-oriented 2D artwork composition.
-   - Use layered decorative elements in the corners, sides, top and bottom.
-   - Introduce secondary visual elements to complement the primary motifs.
-   - Use asymmetric and balanced compositions where appropriate.
-   - Include subtle framing elements, geometric structures and visual depth.
-   - Maintain a clear, readable central typography area.
-   - Decorative artwork must surround and complement the typography area.
-   - Avoid making all four corners identical.
-   - Avoid repetitive border-only designs.
-   - Each scene should have its own composition while retaining a unified identity.
-
-4. FLAT INVITATION ARTWORK:
-
-   The design represents the graphic surface of premium digital invitation
-   stationery, NOT a photograph of a physical card.
-
-   STRICTLY PROHIBITED:
-
-   - No cards placed on tables, desks, fabrics or floors.
-   - No envelope mockups or stationery flat-lay photography.
-   - No angled camera perspectives or tilted cards.
-   - No random real-world event venue photography.
-   - No random people, models or human silhouettes.
-   - No text, letters, numbers, monograms, logos or pseudo-writing.
-
-5. ART MEDIUM AND RENDERING:
-
-   - Art medium: {resolved_art_medium}
-   - Rendering style: {resolved_rendering_style}
-   - Key decorative motifs: {resolved_motifs}
-   - Surface textures: {resolved_textures}
-   - Typography space: {resolved_typography_space}
-
-6. COLOUR AND FINISH:
-
-   - Establish a sophisticated, coordinated colour palette.
-   - Use rich background tones with complementary accent colours.
-   - Incorporate refined metallic highlights where appropriate.
-   - Use controlled lighting, subtle gradients and visual depth.
-   - Avoid flat, lifeless or monotonous backgrounds.
-   - Ensure sufficient contrast for text overlay.
-
-7. USER VISION OVERRIDES:
-
-   {user_vision}
-
-8. PHOTOREALISM:
-
-   {photorealism_instruction}
-
-9. COLLECTION CONSISTENCY:
-
-   All scenes must look like parts of one professionally designed
-   corporate invitation collection.
-
-   Maintain the same visual identity, colour palette, textures,
-   decorative language and rendering style across every scene.
-
-   However, vary the actual composition, placement and arrangement
-   of decorative elements in each scene.
-
-Return ONLY valid JSON (no markdown fences):
-
-{{
-  "category": "{category}",
-  "visual_identity": "A premium, visually rich corporate invitation identity",
-  "art_medium": "{resolved_art_medium}",
-  "rendering_style": "{resolved_rendering_style}",
-  "photorealism": {photorealism_bool},
-  "colour_palette": [
-    {{"name": "colour name 1", "hex": "#RRGGBB"}},
-    {{"name": "colour name 2", "hex": "#RRGGBB"}},
-    {{"name": "colour name 3", "hex": "#RRGGBB"}},
-    {{"name": "colour name 4", "hex": "#RRGGBB"}},
-    {{"name": "colour name 5", "hex": "#RRGGBB"}}
-  ],
-  "decorative_motifs": ["motif 1", "motif 2", "motif 3", "motif 4", "motif 5"],
-  "textures": ["texture 1", "texture 2", "texture 3"],
-  "composition_rules": "Rich layered corporate artwork with varied decorative arrangements, sophisticated visual framing and a protected central typography area",
-  "typography_space": "{resolved_typography_space}",
-  "motion_style": "Completely static locked camera; only delicate micro-particles or suitable decorative elements drift subtly",
-  "negative_style_constraints": [
-    "no tabletop or card mockup photography",
-    "no envelopes or physical paper props",
-    "no random real-world venue photography",
-    "no human figures or silhouettes",
-    "no text, letters, numbers or logos in artwork",
-    "no plain empty backgrounds with only corner borders"
-  ]
-}}
+Rules:
+- Rich, layered, premium: use gradients, fine linework, metallic accents and depth.
+  Never a plain background with only a thin border and corner ornaments.
+- Choose motifs that fit this event category and these invitation details.
+  Do not add unrelated motifs (for example technology graphics for a wedding).
+- Give a coordinated 5-colour palette (name + hex) with enough contrast for text overlay.
+- Composition: calm central area for text; richer detail toward the edges and in one or
+  two focal accents; corners must not all be identical.
+- No people, no mockups, no text or logos in the artwork.
+- User vision overrides: {user_vision}
+- {photorealism_instruction}
 
 Invitation details:
-
 {invitation_json}
 """.strip()
 
 
-
-# ── Graph 1: Node 3 ───────────────────────────────────────────────────────────
-# build_prompts: one image prompt per scene, blending three perspectives.
-
+# ── Graph 1 · build_prompt_scene ──────────────────────────────────────────────
+# The "no text / no people / no mockups" closing sentence is appended in code.
 
 BUILD_PROMPT = """
-You are an award-winning corporate graphic designer and visual art director
-creating premium invitation background artwork for scene {scene_index}
-of {num_scenes} (Role: {scene_role}) in a luxury {category_label} invitation suite.
+You are an art director writing ONE image-generation prompt for the background artwork of
+scene {scene_number} of {num_scenes} (role: {scene_role}) in a {category_label} invitation suite.
 
-Your task is to generate a visually rich, sophisticated and professionally
-designed FLAT 2D invitation artwork background.
-
-IMPORTANT: Do not create a plain background with only a thin border
-and a few small corner decorations.
-
-SYNTHESISE THESE DESIGN PERSPECTIVES INTO ONE COHESIVE ARTWORK:
-
-[PERSPECTIVE 1 — PREMIUM CORPORATE VISUAL IDENTITY]
-
-Follow the established Style Bible precisely:
-
-- Art Medium: {style_bible_art_medium}
-- Rendering Style: {style_bible_rendering_style}
-- Colour Palette: {style_bible_palette}
-- Decorative Motifs: {style_bible_motifs}
+STYLE (shared by every scene, follow exactly):
+- Medium: {style_bible_art_medium}
+- Rendering: {style_bible_rendering_style}
+- Palette: {style_bible_palette}
+- Motifs: {style_bible_motifs}
 - Textures: {style_bible_textures}
-- Visual Identity: {style_bible_identity}
+- Identity: {style_bible_identity}
 
-The artwork must feel premium, modern, detailed and professionally designed.
+THIS SCENE:
+- Purpose: {scene_purpose}
+- Composition: {scene_composition_strategy}
+- Direction: {visual_direction}
 
-[PERSPECTIVE 2 — RICH DECORATIVE ELEMENTS]
+MOTION-READY ELEMENTS (required):
+Show {motion_elements} clearly visible and caught mid-motion (petals mid-fall, fabric mid-flow,
+flames lit, light drifting) so a video model can continue the movement later.
+Keep these away from the text area.
 
-Create a sophisticated arrangement using multiple complementary
-decorative elements.
+LAYOUT:
+- Flat 2D portrait artwork, never a photographed card, room or mockup.
+- Put the richest detail along the outer edges and in one or two focal accents.
+- {typography_space_note}
+- Vary the composition from other scenes; do not reuse the same corner ornaments.
 
-Depending on the event category and visual identity, incorporate:
-
-- Layered geometric shapes and abstract structures.
-- Elegant decorative linework and framing elements.
-- Abstract architectural patterns.
-- Sophisticated gradients and dimensional shapes.
-- Metallic gold, silver or other palette-appropriate accents.
-- Fine particles and subtle illuminated details.
-- Technology-inspired digital patterns where appropriate.
-- Connected nodes, neural networks and circuit patterns for technology events.
-- Secondary decorative motifs that enrich the composition.
-
-The artwork should contain several clearly visible design elements,
-not just a background colour and border.
-
-Decorative details should be visually meaningful and distributed
-throughout the composition.
-
-[PERSPECTIVE 3 — SCENE-SPECIFIC COMPOSITION]
-
-Every scene must have a different composition while maintaining
-the same corporate visual identity.
-
-- Scene Role: {scene_role}
-- Scene Purpose: {scene_purpose}
-- Composition Strategy: {scene_composition_strategy}
-- Visual Direction: {visual_direction}
-
-Adapt the artwork to the scene's purpose.
-
-Identity scenes should have a strong and memorable visual presence.
-
-Programme scenes should have sophisticated supporting decorative
-elements without competing with the content.
-
-Event detail scenes should have elegant framing, subtle visual
-accents and clear typography space.
-
-Closing scenes should have a polished, visually satisfying
-composition with refined decorative details.
-
-Do not simply reproduce the same corner ornaments and border
-arrangement in every scene.
-
-[PERSPECTIVE 4 — VISUAL DEPTH AND COMPOSITION]
-
-Use a combination of:
-
-- Foreground decorative details.
-- Midground geometric or abstract elements.
-- Background textures and subtle patterns.
-- Controlled highlights and dimensional layering.
-- Sophisticated visual framing.
-
-Use the full canvas intelligently.
-
-Do not leave the background completely empty.
-Do not overcrowd the typography area.
-Do not make all decorative elements tiny or barely visible.
-
-The artwork should look complete, detailed and professionally
-art-directed even without text.
-
-[PERSPECTIVE 5 — TYPOGRAPHY SAFE AREA]
-
-A clean, low-contrast negative space region must be preserved
-inside the safe area for overlay typography.
-
-{typography_space_note}
-
-Decorative elements may surround this region but must never
-obstruct the future text placement.
-
-[PERSPECTIVE 6 — STRICT NEGATIVE CONSTRAINTS]
-
-- Flat 2D portrait-oriented invitation artwork.
-- NO physical card photography.
-- NO tabletop mockups or envelopes.
-- NO tilted camera perspectives.
-- NO random ballroom or banquet hall photography.
-- NO people or human silhouettes.
-- NO text, letters, numbers, words, monograms, signatures,
-  watermarks or logos anywhere in the artwork.
-- NO plain empty backgrounds with only thin borders.
-- NO repetitive minimal corner-only decoration.
-- NO excessive visual clutter in the typography safe area.
-
-Write a detailed image-generation prompt of 130–190 words.
-
-Prioritise rich decorative artwork, multiple visible design elements,
-sophisticated corporate aesthetics, balanced composition and visual depth.
-
-End the prompt with this exact closing sentence:
-
-"Portrait 9:16. Flat 2D invitation stationery design artwork. No text, no letters, no numbers, no words, no signs, no logos, no card mockups, no envelopes, no tabletop photography, no people. [Briefly specify location of empty negative space for typography overlay]."
-
-Output ONLY the prompt text. No explanations.
-
+Write one vivid prompt of 90 to 140 words describing only what should be visible.
+Do not list things to exclude. Output the prompt text only.
 """.strip()
 
-
-# ── Graph 1: Node 5 ───────────────────────────────────────────────────────────
-# layout_text: vision model positions text layer over the scene image.
-
-LAYOUT_TEXT = """
-You are a typographic art director for a luxury invitation video.
-
-You are given a portrait 9:16 scene image and a summary of the text lines that will appear on it.
-Determine the visual placement and styling parameters for the text group on this image so it sits elegantly in the image's safe area negative space without overlapping borders or focal artwork:
-
-1. placement: where the text group sits best in the negative space ("top", "center", or "bottom").
-2. xOffset: fine horizontal adjustment in percentage (-35 to 35, usually 0).
-3. yOffset: fine vertical adjustment in percentage (-40 to 40, usually 0).
-4. color: hex code "#RRGGBB" that provides maximum contrast and legibility against the background in that region (e.g. "#FAF6EE" on dark/rich backgrounds, or deep charcoal "#292524" on pale backgrounds).
-5. alignment: text alignment ("left", "center", or "right", default "center").
-6. fontSize: base font size in pixels for 9:16 preview (18 to 26, default 22).
-
-Safe area rule: Keep text strictly within the inner safe region (avoid outer 10% edges).
-
-Text to be displayed on this scene:
-{text_summary}
-
-Return ONLY valid JSON (no markdown fences) in this exact format:
-{{
-  "placement": "center",
-  "xOffset": 0,
-  "yOffset": 0,
-  "color": "#FAF6EE",
-  "alignment": "center",
-  "fontSize": 22
-}}
-""".strip()
+# Appended by code to every image prompt (kept out of the LLM prompt on purpose).
+IMAGE_CLOSING = (
+    "Portrait 9:16. Flat 2D invitation stationery artwork. "
+    "No text, letters, numbers, words or logos. No people. "
+    "No card mockups, envelopes or tabletop photography."
+)
 
 
-# ── Graph 2: Node 1 ───────────────────────────────────────────────────────────
-# analyze_image: vision model writes structured animation plan & Grok video prompt.
+# ── Graph 2 · analyze_image (unchanged) ───────────────────────────────────────
+# vision model writes structured animation plan & Grok video prompt.
 
 ANALYZE_IMAGE = """
 You are an image-to-video motion analyst and animation director for luxury invitation stationery artwork.
@@ -627,4 +186,12 @@ Priority instructions for user note:
 - Use this note ONLY to prioritize which existing detected objects to animate.
 - If the note mentions an object that does NOT exist in the image, IGNORE that object.
 - The note NEVER causes camera movement unless it explicitly requests camera motion by name (e.g. 'slow zoom in', 'parallax', 'pan'). Phrases like 'make it animated' or 'add motion' mean subtle selective object motion with a locked static camera.
+""".strip()
+
+# NEW: append to animation_note_section in Graph 2 (it needs no new placeholder in
+# ANALYZE_IMAGE). Fill {motion_elements} from scene["motion_elements"] saved by Graph 1.
+MOTION_HINT_SECTION = """
+PLANNED MOTION ELEMENTS FOR THIS ARTWORK: {motion_elements}.
+Check which of these are actually visible and prefer them for shouldMove.
+Never animate an element that is not visible in the image.
 """.strip()

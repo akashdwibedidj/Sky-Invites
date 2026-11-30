@@ -1,31 +1,42 @@
 """
 graph1/nodes.py
-All node functions for Graph 1.
+All node functions for Graph 1 (v2).
 Assumes backend/ is on sys.path (run_graph1.py adds it).
+
+Changes vs v1
+  * Structured outputs (JSON schema) instead of fragile free-text JSON parsing.
+  * Scene-count rules are really injected into the prompt (was dead code).
+  * Sanitizer reconciles dates/times instead of silently deleting them, and a
+    completeness check re-adds any supplied fact the LLM dropped.
+  * Image generation is fanned out per scene with retries; one failure no longer
+    kills the whole batch. story_mode uses images.edit with the previous image.
+  * Closing "no text / no people" sentence appended in code, not by the LLM.
+  * Motion-ready elements per category are requested in the artwork and saved
+    on every scene (scene["motion_elements"]) for Graph 2.
+  * Text layout is computed in code (image luminance + busyness) – no vision call.
 """
 
 import base64
-import concurrent.futures
 import json
 import logging
 import os
+import re
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from langsmith import traceable
 from langsmith.wrappers import wrap_openai
-from PIL import Image
+from PIL import Image, ImageStat
 
 from config import (
     TEXT_LLM_MODEL,
-    VISION_LLM_MODEL,
     IMAGE_MODEL,
     IMAGE_SIZE,
     IMAGE_FINAL_SIZE,
     IMAGE_QUALITY,
-    ALLOWED_FONTS,
     OPENAI_TEXT_TIMEOUT_SECONDS,
     OPENAI_IMAGE_TIMEOUT_SECONDS,
     HTTP_DOWNLOAD_TIMEOUT_SECONDS,
@@ -35,7 +46,7 @@ from config import (
     resolve_style_hierarchy,
     get_scene_composition_strategy,
 )
-from prompts import SPLIT_SCENES, STYLE_BIBLE, BUILD_PROMPT, LAYOUT_TEXT
+from prompts import SPLIT_SCENES, STYLE_BIBLE, BUILD_PROMPT, IMAGE_CLOSING
 from storage import image_path as img_path, rel, load_state, save_state
 
 logger = logging.getLogger("graph1.nodes")
@@ -44,110 +55,210 @@ _openai_api_key = os.environ.get("OPENAI_API_KEY", "").strip()
 if not _openai_api_key:
     raise RuntimeError("OPENAI_API_KEY environment variable is required.")
 
-# wrap_openai patches the client so every responses.create / images.generate
-# call is automatically traced to LangSmith. Tracing is controlled by the
-# LANGSMITH_TRACING env var — set it to "false" to disable without code changes.
+# Tracing is controlled by LANGSMITH_TRACING (set "false" to disable).
 _client = wrap_openai(OpenAI(api_key=_openai_api_key, timeout=OPENAI_TEXT_TIMEOUT_SECONDS))
+
+MAX_SCENES = 12
+
+
+# ── JSON schemas (structured outputs, strict mode) ────────────────────────────
+
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+_STR = {"type": "string"}
+_STRS = {"type": "array", "items": _STR}
+
+TEXT_DATA_SCHEMA = _obj(
+    kicker=_STR, heading=_STR, subheading=_STR, body_lines=_STRS, details=_STRS,
+    date=_STR, time=_STR, venue=_STR, footer=_STR,
+)
+SCENES_SCHEMA = _obj(scenes={"type": "array", "items": _obj(
+    scene_index={"type": "integer"}, scene_role=_STR, scene_purpose=_STR,
+    visual_direction=_STR, text_data=TEXT_DATA_SCHEMA,
+)})
+BIBLE_SCHEMA = _obj(
+    visual_identity=_STR, art_medium=_STR, rendering_style=_STR,
+    colour_palette={"type": "array", "items": _obj(name=_STR, hex=_STR)},
+    decorative_motifs=_STRS, textures=_STRS, composition_rules=_STR, typography_space=_STR,
+)
 
 
 # ── LLM helpers ───────────────────────────────────────────────────────────────
 
+def _retry(fn, attempts: int = 3, base_delay: float = 2.0):
+    """Retry transient failures with exponential backoff. Bad requests (e.g. policy blocks) are not retried."""
+    for i in range(attempts):
+        try:
+            return fn()
+        except BadRequestError:
+            raise
+        except Exception as exc:
+            if i == attempts - 1:
+                raise
+            delay = base_delay * (2 ** i)
+            logger.warning("Attempt %d/%d failed (%s); retrying in %.0fs", i + 1, attempts, exc, delay)
+            time.sleep(delay)
+
+
+def _text_input(prompt: str) -> list:
+    return [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}]
+
+
 def _llm(prompt: str) -> str:
-    """Text-only call via the Responses API."""
-    resp = _client.responses.create(
-        model=TEXT_LLM_MODEL,
-        input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
-        timeout=OPENAI_TEXT_TIMEOUT_SECONDS,
-    )
-    return resp.output_text.strip()
-
-
-def _vision(prompt: str, image_b64: str) -> str:
-    """Vision call: text prompt + a base64-encoded PNG."""
-    resp = _client.responses.create(
-        model=VISION_LLM_MODEL,
-        input=[{
-            "role": "user",
-            "content": [
-                {"type": "input_text",  "text": prompt},
-                {"type": "input_image", "image_url": f"data:image/png;base64,{image_b64}"},
-            ],
-        }],
-        timeout=OPENAI_TEXT_TIMEOUT_SECONDS,
-    )
-    return resp.output_text.strip()
+    """Plain text call via the Responses API."""
+    def call():
+        resp = _client.responses.create(
+            model=TEXT_LLM_MODEL, input=_text_input(prompt), timeout=OPENAI_TEXT_TIMEOUT_SECONDS
+        )
+        return resp.output_text.strip()
+    return _retry(call)
 
 
 def _parse_json(text: str) -> Any:
-    """Strip optional markdown fences then parse JSON."""
+    """Tolerant JSON parse (fallback path only): strips fences, takes first { .. last }."""
     text = text.strip()
     if text.startswith("```"):
-        lines = text.split("\n")
-        text = "\n".join(lines[1:-1]).strip()
+        text = "\n".join(text.split("\n")[1:-1]).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        text = text[start:end + 1]
     return json.loads(text)
 
 
-def _file_to_b64(path: Path) -> str:
-    with open(path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
-
-
-@traceable(name="generate_image", metadata={"model": IMAGE_MODEL})
-def _generate_one_image(prompt: str, out_path: Path, prev_b64: str | None = None) -> str:
-    """
-    Generate a single portrait image and save it at out_path.
-    Returns the saved path (str) so LangSmith logs the path, not base64 data.
-    prev_b64: if set (story_mode), appends a visual-continuity instruction.
-    """
-    if prev_b64 is not None:
-        prompt = (
-            prompt
-            + " Maintain strict visual continuity with the previous scene: "
-              "identical colour palette, same lighting conditions, same recurring motifs, "
-              "same overall aesthetic. No deviation from the established visual world."
+def _llm_json(prompt: str, name: str, schema: dict) -> dict:
+    """Structured-output call; falls back to prompt-described JSON if the model rejects schemas."""
+    def call():
+        resp = _client.responses.create(
+            model=TEXT_LLM_MODEL,
+            input=_text_input(prompt),
+            text={"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}},
+            timeout=OPENAI_TEXT_TIMEOUT_SECONDS,
         )
+        return json.loads(resp.output_text)
+    try:
+        return _retry(call)
+    except Exception as exc:
+        logger.warning("Structured output failed for %s (%s); falling back to plain JSON", name, exc)
+        raw = _llm(prompt + "\n\nReturn ONLY valid JSON matching this JSON schema:\n" + json.dumps(schema))
+        return _parse_json(raw)
 
-    resp = _client.images.generate(
-        model=IMAGE_MODEL,
-        prompt=prompt,
-        size=IMAGE_SIZE,
-        quality=IMAGE_QUALITY,
-        timeout=OPENAI_IMAGE_TIMEOUT_SECONDS,
-    )
-    item = resp.data[0]
+
+# ── Image generation ──────────────────────────────────────────────────────────
+
+CONTINUITY_PREFIX = (
+    "Use the supplied image as the visual reference. Keep the identical colour palette, lighting, "
+    "texture and decorative language, but create a NEW composition for the next scene: "
+)
+
+
+def _decode_image_item(item) -> bytes:
     if getattr(item, "b64_json", None):
-        raw = base64.b64decode(item.b64_json)
-    elif getattr(item, "url", None):
+        return base64.b64decode(item.b64_json)
+    if getattr(item, "url", None):
         import requests
         from urllib.parse import urlparse
         if urlparse(item.url).scheme != "https":
             raise ValueError("Image download URL must use HTTPS.")
         dl = requests.get(item.url, timeout=HTTP_DOWNLOAD_TIMEOUT_SECONDS)
         dl.raise_for_status()
-        raw = dl.content
-    else:
-        raise ValueError(f"Unexpected image response format: {item}")
-    img = Image.open(BytesIO(raw))
-    img_resized = img.resize(IMAGE_FINAL_SIZE, Image.Resampling.LANCZOS)
+        return dl.content
+    raise ValueError(f"Unexpected image response format: {item}")
+
+
+def _store_image(raw: bytes, out_path: Path) -> str:
+    img = Image.open(BytesIO(raw)).resize(IMAGE_FINAL_SIZE, Image.Resampling.LANCZOS)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    img_resized.save(str(out_path))
-    return str(out_path)  # logged by LangSmith; base64 data is never returned
+    img.save(str(out_path))
+    return str(out_path)
+
+
+@traceable(name="generate_image", metadata={"model": IMAGE_MODEL})
+def _generate_one_image(prompt: str, out_path: Path, prev_path: Path | None = None) -> str:
+    """
+    Generate one portrait image and save it. Returns the saved path (never base64).
+    prev_path: story_mode reference image. Uses images.edit so the model really sees it;
+    falls back to plain generation if the edit endpoint rejects the request.
+    """
+    if prev_path is not None and Path(prev_path).exists():
+        try:
+            with open(prev_path, "rb") as f:
+                resp = _client.images.edit(
+                    model=IMAGE_MODEL, image=f, prompt=CONTINUITY_PREFIX + prompt,
+                    size=IMAGE_SIZE, quality=IMAGE_QUALITY, timeout=OPENAI_IMAGE_TIMEOUT_SECONDS,
+                )
+            return _store_image(_decode_image_item(resp.data[0]), out_path)
+        except Exception as exc:
+            logger.warning("images.edit failed (%s); falling back to text-only continuity", exc)
+            prompt = prompt + " Keep the same colour palette, lighting and motifs as the previous scene."
+
+    resp = _client.images.generate(
+        model=IMAGE_MODEL, prompt=prompt, size=IMAGE_SIZE, quality=IMAGE_QUALITY,
+        timeout=OPENAI_IMAGE_TIMEOUT_SECONDS,
+    )
+    return _store_image(_decode_image_item(resp.data[0]), out_path)
+
+
+# ── Small helpers ─────────────────────────────────────────────────────────────
+
+def _num_scenes(inv: dict[str, Any]) -> int:
+    """Single source of truth for the scene count."""
+    try:
+        n = int(inv.get("num_scenes") or 4)
+    except (TypeError, ValueError):
+        n = 4
+    return max(1, min(n, MAX_SCENES))
+
+
+def _norm(s: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(s).lower())
+
+
+def _digits(s: Any) -> str:
+    return re.sub(r"\D", "", str(s))
+
+
+def _default_role(idx: int, n: int) -> str:
+    return "identity" if idx == 0 else ("closing" if idx == n - 1 else "programme")
+
+
+# ── Motion-ready elements (what Graph 2 can animate later) ────────────────────
+# Override per category by adding "motion_elements": [...] to get_category_rules().
+
+DEFAULT_MOTION: dict[str, list[str]] = {
+    "wedding":     ["drifting rose petals", "flowing sheer silk ribbon", "softly flickering candle flames", "golden light particles"],
+    "engagement":  ["drifting rose petals", "flowing sheer silk ribbon", "softly flickering candle flames", "golden light particles"],
+    "corporate":   ["slowly drifting luminous particles", "glowing flowing light lines", "gently shifting light rays", "shimmering metallic accents"],
+    "conference":  ["slowly drifting luminous particles", "glowing flowing light lines", "gently shifting light rays", "shimmering metallic accents"],
+    "birthday":    ["drifting confetti", "curling ribbons", "floating balloons on strings", "twinkling sparkles"],
+    "baby":        ["floating soft balloons", "drifting feathers", "twinkling stars", "gently swaying ribbons"],
+    "anniversary": ["drifting petals", "flowing satin ribbon", "softly flickering candle flames", "golden light particles"],
+    "default":     ["floating light particles", "a flowing ribbon of light", "softly shimmering sparkles"],
+}
+
+
+def _motion_elements(category: str, cat_rules: dict, scene_index: int, n: int = 3) -> list[str]:
+    pool = list(cat_rules.get("motion_elements") or [])
+    if not pool:
+        key = next((k for k in DEFAULT_MOTION if k in category.lower()), "default")
+        pool = DEFAULT_MOTION[key]
+    start = scene_index % len(pool)  # rotate so scenes emphasise different elements
+    return (pool[start:] + pool[:start])[:n]
 
 
 # ── Text data & lines conversion ──────────────────────────────────────────────
 
 def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> list[dict[str, str]]:
     """
-    Deterministically maps scene text_data to an array of TextLine dicts:
+    Deterministically maps scene text_data to TextLine dicts:
     role: 'kicker' | 'heading' | 'subheading' | 'detail' | 'footer'
-    Supports both new schema and backward-compatible legacy schema.
+    Supports the new schema and the legacy (headline/sublines/note) schema.
     """
     if not isinstance(text_data, dict):
         return []
 
     lines: list[dict[str, str]] = []
 
-    # Backward compatibility: old schema check (headline, sublines, note)
     if "headline" in text_data and "heading" not in text_data:
         headline = str(text_data.get("headline") or "").strip()
         if headline:
@@ -161,47 +272,30 @@ def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> l
             lines.append({"id": f"l-{scene_index}-n", "role": "detail", "text": note})
         return lines
 
-    # New schema: kicker, heading, subheading, body_lines, details, date, time, venue, footer
-    kicker = str(text_data.get("kicker") or "").strip()
-    if kicker:
-        lines.append({"id": f"l-{scene_index}-kicker", "role": "kicker", "text": kicker})
+    def add(suffix: str, role: str, value: Any):
+        v = str(value or "").strip()
+        if v:
+            lines.append({"id": f"l-{scene_index}-{suffix}", "role": role, "text": v})
 
-    heading = str(text_data.get("heading") or "").strip()
-    if heading:
-        lines.append({"id": f"l-{scene_index}-heading", "role": "heading", "text": heading})
+    add("kicker", "kicker", text_data.get("kicker"))
+    add("heading", "heading", text_data.get("heading"))
+    add("subheading", "subheading", text_data.get("subheading"))
+    for i, body in enumerate(text_data.get("body_lines") or []):
+        add(f"body-{i}", "detail", body)
+    for i, detail in enumerate(text_data.get("details") or []):
+        add(f"detail-{i}", "detail", detail)
 
-    subheading = str(text_data.get("subheading") or "").strip()
-    if subheading:
-        lines.append({"id": f"l-{scene_index}-subheading", "role": "subheading", "text": subheading})
-
-    for b_idx, body in enumerate(text_data.get("body_lines") or []):
-        body_str = str(body).strip()
-        if body_str:
-            lines.append({"id": f"l-{scene_index}-body-{b_idx}", "role": "detail", "text": body_str})
-
-    for d_idx, detail in enumerate(text_data.get("details") or []):
-        det_str = str(detail).strip()
-        if det_str:
-            lines.append({"id": f"l-{scene_index}-detail-{d_idx}", "role": "detail", "text": det_str})
-
-    # Date / Time / Venue
     date_val = str(text_data.get("date") or "").strip()
     time_val = str(text_data.get("time") or "").strip()
     if date_val and time_val:
-        lines.append({"id": f"l-{scene_index}-datetime", "role": "detail", "text": f"{date_val} · {time_val}"})
+        add("datetime", "detail", f"{date_val} · {time_val}")
     elif date_val:
-        lines.append({"id": f"l-{scene_index}-date", "role": "detail", "text": date_val})
+        add("date", "detail", date_val)
     elif time_val:
-        lines.append({"id": f"l-{scene_index}-time", "role": "detail", "text": time_val})
+        add("time", "detail", time_val)
 
-    venue_val = str(text_data.get("venue") or "").strip()
-    if venue_val:
-        lines.append({"id": f"l-{scene_index}-venue", "role": "detail", "text": venue_val})
-
-    footer = str(text_data.get("footer") or "").strip()
-    if footer:
-        lines.append({"id": f"l-{scene_index}-footer", "role": "footer", "text": footer})
-
+    add("venue", "detail", text_data.get("venue"))
+    add("footer", "footer", text_data.get("footer"))
     return lines
 
 
@@ -210,18 +304,12 @@ def build_text_layer(
     inv_input: dict[str, Any],
     layout_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """
-    Constructs a complete frontend TextLayer object.
-    Lines are generated deterministically from text_data.
-    Placement and styling come from vision LLM (or defaults).
-    Fonts are strictly enforced from user's design settings.
-    """
+    """Builds the frontend TextLayer. Lines are deterministic; placement/colour come from _pick_layout."""
     scene_idx = scene.get("scene_index", 0)
-    text_data = scene.get("text_data") or {}
-    lines = build_lines_from_text_data(text_data, scene_idx)
+    lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_idx)
 
-    # Fallback line if entirely empty
-    if not lines:
+    # Fallback heading, except for intentional visual-only scenes.
+    if not lines and not str(scene.get("scene_role", "")).startswith("visual"):
         purpose = scene.get("scene_purpose") or "Celebration"
         lines = [{"id": f"l-{scene_idx}-heading", "role": "heading", "text": purpose}]
 
@@ -233,163 +321,208 @@ def build_text_layer(
     font_size = int(max(14, min(32, lp.get("fontSize", 22))))
     color = str(lp.get("color") or "#FAF6EE")
 
-    heading_font = inv_input.get("heading_font") or inv_input.get("headingFont") or "Playfair Display"
-    body_font = inv_input.get("body_font") or inv_input.get("bodyFont") or "Cormorant Garamond"
-    animation = inv_input.get("text_animation") or inv_input.get("textAnimation") or "Slide-up"
-
     return {
         "lines": lines,
-        "headingFont": heading_font,
-        "bodyFont": body_font,
+        "headingFont": inv_input.get("heading_font") or inv_input.get("headingFont") or "Playfair Display",
+        "bodyFont": inv_input.get("body_font") or inv_input.get("bodyFont") or "Cormorant Garamond",
         "fontSize": font_size,
         "color": color,
         "alignment": alignment,
         "placement": placement,
         "xOffset": x_offset,
         "yOffset": y_offset,
-        "animation": animation,
+        "animation": inv_input.get("text_animation") or inv_input.get("textAnimation") or "Slide-up",
         "sequentialDelayMs": 250,
+    }
+
+
+# ── Layout in code (replaces the vision-model call) ───────────────────────────
+
+_BANDS = {"top": (0.12, 0.38), "center": (0.34, 0.66), "bottom": (0.62, 0.88)}
+
+
+def _pick_layout(image_file: Path, lines: list[dict[str, str]]) -> dict[str, Any]:
+    """
+    Choose the calmest horizontal band (lowest pixel variation) for the text group and a text
+    colour with good contrast against that band. Cheap, deterministic, no LLM call.
+    """
+    img = Image.open(image_file).convert("L")
+    img.thumbnail((256, 456))
+    w, h = img.size
+
+    best: tuple[float, str, float] | None = None
+    for name, (y0, y1) in _BANDS.items():
+        stat = ImageStat.Stat(img.crop((int(w * 0.12), int(h * y0), int(w * 0.88), int(h * y1))))
+        busy, mean = stat.stddev[0], stat.mean[0]
+        score = busy * (0.9 if name == "center" else 1.0)  # slight bias toward centre
+        if best is None or score < best[0]:
+            best = (score, name, mean)
+
+    _, placement, mean = best  # type: ignore[misc]
+    total_chars = sum(len(l["text"]) for l in lines)
+    font = 22 if total_chars <= 140 else 20 if total_chars <= 240 else 18
+    return {
+        "placement": placement,
+        "xOffset": 0,
+        "yOffset": 0,
+        "color": "#FAF6EE" if mean < 135 else "#292524",
+        "alignment": "center",
+        "fontSize": font,
     }
 
 
 # ── Node 1: split_scenes ──────────────────────────────────────────────────────
 
 def _build_scene_count_rules(num_scenes: int) -> str:
-    if num_scenes <= 2:
-        return (
-            "- Scene 0 (Identity + Highlights): Celebrant/host identity and key event summary.\n"
-            "- Scene 1 (Logistics + Closing): Event date, time, venue, address, and warm closing/RSVP."
-        )
-    elif num_scenes == 3:
-        return (
-            "- Scene 0 (Identity): Who/what the invitation is for (names and event title).\n"
-            "- Scene 1 (Programme): Ceremonies, agenda, and key highlights.\n"
-            "- Scene 2 (Logistics & Closing): Date, time, venue, address, and warm closing/RSVP."
-        )
-    elif num_scenes == 4:
-        return (
-            "- Scene 0 (Identity): Who/what the invitation is for (names and event title).\n"
-            "- Scene 1 (Programme): Ceremonies, agenda, and key highlights.\n"
-            "- Scene 2 (Logistics): Date, time, venue, and address.\n"
-            "- Scene 3 (Closing): Warm closing sentiment and RSVP/registration."
-        )
-    else:
-        extra_count = num_scenes - 3
-        return (
-            f"- Scene 0 (Identity): Who/what the invitation is for (names and event title).\n"
-            f"- Scenes 1 to {extra_count} (Programme): Distribute ceremonies/agenda items across separate scenes.\n"
-            f"- Scene {num_scenes - 2} (Logistics): Date, time, venue, and address.\n"
-            f"- Scene {num_scenes - 1} (Closing): Warm closing sentiment and RSVP/registration."
-        )
+    if num_scenes == 1:
+        return ("- Scene 0 (Complete invitation): identity, hosts, event title, programme, date, time, "
+                "venue, address and RSVP, organised into clear text groups.")
+    if num_scenes == 2:
+        return ("- Scene 0 (Identity + Highlights): hosts/celebrants, event title and key summary.\n"
+                "- Scene 1 (Logistics + Closing): date, time, venue, address, RSVP and a warm closing.")
+    if num_scenes == 3:
+        return ("- Scene 0 (Identity): who/what the invitation is for (names and event title).\n"
+                "- Scene 1 (Programme): ceremonies, agenda and highlights.\n"
+                "- Scene 2 (Logistics & Closing): date, time, venue, address, RSVP and closing.")
+    if num_scenes == 4:
+        return ("- Scene 0 (Identity): who/what the invitation is for (names and event title).\n"
+                "- Scene 1 (Programme): ceremonies, agenda and highlights.\n"
+                "- Scene 2 (Logistics): date, time, venue and address.\n"
+                "- Scene 3 (Closing): closing sentiment and RSVP.")
+    return (f"- Scene 0 (Identity): who/what the invitation is for (names and event title).\n"
+            f"- Scenes 1 to {num_scenes - 3} (Programme): spread ceremonies, agenda items, speakers "
+            f"or sections across separate scenes; use visual_interlude scenes if content runs out.\n"
+            f"- Scene {num_scenes - 2} (Logistics): date, time, venue and address.\n"
+            f"- Scene {num_scenes - 1} (Closing): closing sentiment and RSVP.")
+
+
+def _supplied(inv: dict[str, Any], key: str) -> list[str]:
+    out = []
+    for e in inv.get("events") or []:
+        if isinstance(e, dict) and str(e.get(key) or "").strip():
+            out.append(str(e[key]).strip())
+    return out
+
+
+def _reconcile(value: str, supplied: list[str], keep_partial: bool = False) -> str:
+    """
+    Map an LLM-written fact back to a supplied one instead of deleting it.
+    Returns "" only if the value cannot be tied to anything supplied.
+    """
+    v = value.strip()
+    if not v:
+        return ""
+    if not supplied:
+        logger.warning("Dropping value with no supplied source: %r", v)
+        return ""
+    nv = _norm(v)
+    for s in supplied:
+        ns = _norm(s)
+        if nv == ns:
+            return s
+        if len(nv) >= 3 and ns and (nv in ns or ns in nv):
+            return v if keep_partial else s
+        if _digits(v) and sorted(_digits(v)) == sorted(_digits(s)):  # same date/time, reformatted
+            return s
+    if len(supplied) == 1:
+        logger.info("Replacing %r with the only supplied value %r", v, supplied[0])
+        return supplied[0]
+    logger.warning("Dropping unmatched value: %r", v)
+    return ""
+
+
+def _flatten_td(td: dict[str, Any]) -> str:
+    parts = [td["kicker"], td["heading"], td["subheading"], td["date"], td["time"], td["venue"],
+             td["footer"], *td["body_lines"], *td["details"]]
+    return " ".join(p for p in parts if p)
 
 
 def _validate_and_sanitize_scenes(raw_scenes: list[dict[str, Any]], num_scenes: int, inv: dict[str, Any]) -> list[dict[str, Any]]:
     """
-    Enforces exact scene count, 0-based indexing, deterministic identity in Scene 0,
-    and fact preservation against the original invitation input.
+    Enforces exact scene count and 0-based indexing, deterministic identity in scene 0,
+    fact reconciliation, and a completeness check (no supplied date/time/venue is lost).
     """
     category = normalize_category(inv.get("invitation_type"))
-    identity_facts = build_identity_data(category, inv)
+    identity = build_identity_data(category, inv)
+    dates, times, venues = _supplied(inv, "date"), _supplied(inv, "time"), _supplied(inv, "venue")
+    inv_blob = json.dumps(inv, default=str).lower()
 
-    # 1. Ensure exact scene count
-    sanitized: list[dict[str, Any]] = []
+    scenes: list[dict[str, Any]] = []
     for idx in range(num_scenes):
-        if idx < len(raw_scenes) and isinstance(raw_scenes[idx], dict):
-            sc = dict(raw_scenes[idx])
-        else:
-            role = "identity" if idx == 0 else ("closing" if idx == num_scenes - 1 else "programme")
-            sc = {
-                "scene_index": idx,
-                "scene_role": role,
-                "scene_purpose": f"Scene {idx + 1}",
-                "visual_direction": "Elegant stationery background artwork with soft negative space for text",
-                "text_data": {},
-            }
+        raw = raw_scenes[idx] if idx < len(raw_scenes) and isinstance(raw_scenes[idx], dict) else {}
+        sc = dict(raw)
         sc["scene_index"] = idx
-        if "scene_role" not in sc:
-            sc["scene_role"] = "identity" if idx == 0 else ("closing" if idx == num_scenes - 1 else "programme")
-        if "visual_direction" not in sc:
-            sc["visual_direction"] = "Luxury stationery backdrop with gentle negative space"
+        sc["scene_role"] = str(sc.get("scene_role") or _default_role(idx, num_scenes)).strip().lower()
+        sc["scene_purpose"] = sc.get("scene_purpose") or f"Scene {idx + 1}"
+        sc["visual_direction"] = sc.get("visual_direction") or "Luxury stationery backdrop with gentle negative space"
 
-        td = sc.get("text_data")
-        if not isinstance(td, dict):
-            td = {}
-
-        # Standardize text_data keys
-        standard_td = {
-            "kicker": str(td.get("kicker") or "").strip(),
-            "heading": str(td.get("heading") or "").strip(),
-            "subheading": str(td.get("subheading") or "").strip(),
-            "body_lines": [str(b).strip() for b in td.get("body_lines", []) if str(b).strip()],
-            "details": [str(d).strip() for d in td.get("details", []) if str(d).strip()],
-            "date": str(td.get("date") or "").strip(),
-            "time": str(td.get("time") or "").strip(),
-            "venue": str(td.get("venue") or "").strip(),
-            "footer": str(td.get("footer") or "").strip(),
+        td = sc.get("text_data") if isinstance(sc.get("text_data"), dict) else {}
+        s = lambda k: str(td.get(k) or "").strip()  # noqa: E731
+        clean = {
+            "kicker": s("kicker"), "heading": s("heading"), "subheading": s("subheading"),
+            "body_lines": [str(b).strip() for b in td.get("body_lines") or [] if str(b).strip()],
+            "details": [str(d).strip() for d in td.get("details") or [] if str(d).strip()],
+            "date": s("date"), "time": s("time"), "venue": s("venue"), "footer": s("footer"),
         }
 
-        # 2. Scene 0 Identity Enforcement (deterministic by CODE)
-        if idx == 0:
-            if identity_facts["heading"]:
-                # Programmatically enforce true supplied names / title
-                standard_td["heading"] = identity_facts["heading"]
-            if identity_facts["subheading"] and not standard_td["subheading"]:
-                standard_td["subheading"] = identity_facts["subheading"]
-            if identity_facts["kicker"] and not standard_td["kicker"]:
-                standard_td["kicker"] = identity_facts["kicker"]
+        if idx == 0:  # identity comes from code, never from the LLM
+            if identity.get("heading"):
+                clean["heading"] = identity["heading"]
+            if identity.get("subheading") and not clean["subheading"]:
+                clean["subheading"] = identity["subheading"]
+            if identity.get("kicker") and not clean["kicker"]:
+                clean["kicker"] = identity["kicker"]
 
-        # 3. Fact Preservation Check against original events input
-        events = inv.get("events") or []
-        supplied_dates = {str(e.get("date") or "").strip() for e in events if str(e.get("date") or "").strip()}
-        supplied_times = {str(e.get("time") or "").strip() for e in events if str(e.get("time") or "").strip()}
-        supplied_venues = {str(e.get("venue") or "").strip() for e in events if str(e.get("venue") or "").strip()}
+        clean["date"] = _reconcile(clean["date"], dates)
+        clean["time"] = _reconcile(clean["time"], times)
+        clean["venue"] = _reconcile(clean["venue"], venues, keep_partial=True)
 
-        if standard_td["date"] and standard_td["date"] not in supplied_dates:
-            standard_td["date"] = ""
-        if standard_td["time"] and standard_td["time"] not in supplied_times:
-            standard_td["time"] = ""
-        if standard_td["venue"] and not any(standard_td["venue"].lower() in v.lower() or v.lower() in standard_td["venue"].lower() for v in supplied_venues if v):
-            standard_td["venue"] = ""
+        if "rsvp" in clean["footer"].lower() and "rsvp" not in inv_blob:
+            clean["footer"] = "Warmly requesting your presence"
 
-        user_msg = str(inv.get("message") or "").lower()
-        if "rsvp" in standard_td["footer"].lower() and "rsvp" not in user_msg and not inv.get("host_name"):
-            if not standard_td["footer"] or "by " in standard_td["footer"].lower() or "contact" in standard_td["footer"].lower():
-                standard_td["footer"] = "Warmly requesting your presence"
+        sc["text_data"] = clean
+        scenes.append(sc)
 
-        sc["text_data"] = standard_td
-        sanitized.append(sc)
+    # Completeness: any supplied date/time/venue not shown anywhere is added to the logistics scene.
+    blob = _norm(" ".join(_flatten_td(sc["text_data"]) for sc in scenes))
+    target = next((sc for sc in scenes if any(k in sc["scene_role"] for k in ("logistic", "venue", "date"))), scenes[-1])
+    for value, prefix_only in [(v, False) for v in dates + times] + [(v, True) for v in venues]:
+        n = _norm(value)
+        if n and (n[:12] if prefix_only else n) not in blob:
+            logger.warning("Re-adding dropped fact to scene %s: %r", target["scene_index"], value)
+            target["text_data"]["details"].append(value)
+            blob += n
 
-    return sanitized
+    return scenes
 
 
 def split_scenes(state: dict) -> dict:
     inv = state["input"]
     category = normalize_category(inv.get("invitation_type"))
     cat_rules = get_category_rules(category)
-    num_scenes = int(inv.get("num_scenes") or 4)
+    num_scenes = _num_scenes(inv)
 
     cat_rules_text = (
         f"- Category: {cat_rules.get('label', category.title())}\n"
-        f"- Scene 1 (Identity): {cat_rules.get('s1_identity', '')}\n"
-        f"- Scene 2 (Programme): {cat_rules.get('s2_programme', '')}\n"
-        f"- Scene 3 (Logistics): {cat_rules.get('s3_logistics', '')}\n"
-        f"- Scene 4 (Closing): {cat_rules.get('s4_closing', '')}"
+        f"- Identity scene: {cat_rules.get('s1_identity', '')}\n"
+        f"- Programme scenes: {cat_rules.get('s2_programme', '')}\n"
+        f"- Logistics scene: {cat_rules.get('s3_logistics', '')}\n"
+        f"- Closing scene: {cat_rules.get('s4_closing', '')}"
     )
 
     prompt = SPLIT_SCENES.format(
         num_scenes=num_scenes,
-        max_scene_index=max(0, num_scenes - 1),
+        max_scene_index=num_scenes - 1,
         category_label=cat_rules.get("label", category.title()),
         category_rules_text=cat_rules_text,
         scene_count_rules=_build_scene_count_rules(num_scenes),
-        invitation_json=json.dumps(inv, indent=2),
+        invitation_json=json.dumps(inv, indent=2, default=str),
     )
 
     try:
-        result = _parse_json(_llm(prompt))
-        raw_scenes = result.get("scenes", [])
+        raw_scenes = _llm_json(prompt, "scene_plan", SCENES_SCHEMA).get("scenes", [])
     except Exception as exc:
-        logger.warning(f"split_scenes parsing failed ({exc}), falling back to default skeleton")
+        logger.warning("split_scenes failed (%s); using default skeleton", exc)
         raw_scenes = []
 
     scenes = _validate_and_sanitize_scenes(raw_scenes, num_scenes, inv)
@@ -397,7 +530,6 @@ def split_scenes(state: dict) -> dict:
     st = load_state(state["invitation_id"])
     st["scenes"] = scenes
     save_state(state["invitation_id"], st)
-
     return {"scenes": scenes}
 
 
@@ -410,13 +542,12 @@ def style_bible(state: dict) -> dict:
     resolved = resolve_style_hierarchy(category, inv)
 
     photorealism_instruction = (
-        "PHOTOREALISM IS EXPLICITLY REQUESTED: Create photographic-level realism in the invitation stationery."
+        "PHOTOREALISM IS EXPLICITLY REQUESTED: create photographic-level realism in the artwork."
         if resolved["photorealism"]
-        else "STRICTLY NO PHOTOREALISM: The artwork must be an illustrated or designed stationery surface, NOT a photograph of a physical card or real-world room."
+        else "NO PHOTOREALISM: illustrated or designed stationery artwork, not a photograph of a card or room."
     )
 
     prompt = STYLE_BIBLE.format(
-        category=category,
         category_label=cat_rules.get("label", category.title()),
         resolved_art_medium=resolved["art_medium"],
         resolved_rendering_style=resolved["rendering_style"],
@@ -425,191 +556,166 @@ def style_bible(state: dict) -> dict:
         resolved_typography_space=resolved["typography_space"],
         user_vision=resolved["user_vision"],
         photorealism_instruction=photorealism_instruction,
-        photorealism_bool="true" if resolved["photorealism"] else "false",
-        invitation_json=json.dumps(inv, indent=2),
+        invitation_json=json.dumps(inv, indent=2, default=str),
     )
 
-    bible = _parse_json(_llm(prompt))
-    if not isinstance(bible, dict):
+    try:
+        bible = _llm_json(prompt, "style_bible", BIBLE_SCHEMA)
+    except Exception as exc:
+        logger.warning("style_bible failed (%s); using resolved defaults", exc)
         bible = {}
 
-    # Enforce deterministic photorealism flag and base parameters
+    bible["category"] = category
     bible["photorealism"] = resolved["photorealism"]
-    if not bible.get("art_medium"):
-        bible["art_medium"] = resolved["art_medium"]
-    if not bible.get("rendering_style"):
-        bible["rendering_style"] = resolved["rendering_style"]
-    if not bible.get("typography_space"):
-        bible["typography_space"] = resolved["typography_space"]
+    bible.setdefault("decorative_motifs", resolved["decorative_motifs"])
+    bible.setdefault("textures", resolved["textures"])
+    for key, fallback in (("art_medium", resolved["art_medium"]),
+                          ("rendering_style", resolved["rendering_style"]),
+                          ("typography_space", resolved["typography_space"])):
+        if not bible.get(key):
+            bible[key] = fallback
 
     st = load_state(state["invitation_id"])
     st["style_bible"] = bible
     save_state(state["invitation_id"], st)
-
     return {"style_bible": bible}
 
 
 # ── Node 3: build_prompt_scene (parallel worker, called via Send) ─────────────
 
-def _construct_scene_image_prompt(scene: dict[str, Any], inv: dict[str, Any], style_bible_data: dict[str, Any]) -> str:
-    """Helper that synthesizes the scene image prompt cleanly for build_prompt_scene and regenerate_image."""
+def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[str, Any]) -> tuple[str, list[str]]:
+    """LLM writes the scene description; code appends the fixed closing. Returns (prompt, motion_elements)."""
     category = normalize_category(inv.get("invitation_type"))
     cat_rules = get_category_rules(category)
+    idx = scene.get("scene_index", 0)
+    role = str(scene.get("scene_role") or _default_role(idx, _num_scenes(inv))).strip().lower()
+    motion = _motion_elements(category, cat_rules, idx)
 
-    scene_role = str(scene.get("scene_role") or ("identity" if scene.get("scene_index", 0) == 0 else "programme")).strip().lower()
-    scene_purpose = str(scene.get("scene_purpose") or f"Scene {scene.get('scene_index', 0) + 1}")
-    visual_direction = str(scene.get("visual_direction") or "Stationery background artwork")
-    scene_comp_strategy = get_scene_composition_strategy(scene_role)
-
-    palette_list = style_bible_data.get("colour_palette") or []
-    palette_str = ", ".join(
+    palette = ", ".join(
         f"{c.get('name', 'tone')} ({c.get('hex', '#C9A84C')})"
-        for c in palette_list if isinstance(c, dict)
-    ) if palette_list else "Champagne gold, ivory, soft slate"
+        for c in (bible.get("colour_palette") or []) if isinstance(c, dict)
+    ) or "champagne gold, ivory, soft slate"
+    typography_note = bible.get("typography_space") or "Keep a clear, low-contrast central area for text overlay."
 
-    motifs_list = style_bible_data.get("decorative_motifs") or []
-    motifs_str = ", ".join(motifs_list) if motifs_list else "delicate border filigree"
-
-    textures_list = style_bible_data.get("textures") or []
-    textures_str = ", ".join(textures_list) if textures_list else "heavy textured cardstock"
-
-    typography_space_note = style_bible_data.get("typography_space") or "Clear low-contrast negative space in the central area reserved for typography overlay."
-
-    prompt = BUILD_PROMPT.format(
-        scene_index=scene.get("scene_index", 0),
-        num_scenes=inv.get("num_scenes", 4),
-        scene_role=scene_role.title(),
+    llm_prompt = BUILD_PROMPT.format(
+        scene_number=idx + 1,
+        num_scenes=_num_scenes(inv),
+        scene_role=role.replace("_", " ").title(),
         category_label=cat_rules.get("label", category.title()),
-        style_bible_art_medium=style_bible_data.get("art_medium", "Luxury stationery illustration"),
-        style_bible_rendering_style=style_bible_data.get("rendering_style", "Elegant stationery framing"),
-        style_bible_palette=palette_str,
-        style_bible_motifs=motifs_str,
-        style_bible_textures=textures_str,
-        style_bible_identity=style_bible_data.get("visual_identity", "Coordinated luxury stationery suite"),
-        scene_purpose=scene_purpose,
-        scene_composition_strategy=scene_comp_strategy,
-        visual_direction=visual_direction,
-        typography_space_note=typography_space_note,
+        style_bible_art_medium=bible.get("art_medium", "luxury stationery illustration"),
+        style_bible_rendering_style=bible.get("rendering_style", "elegant stationery framing"),
+        style_bible_palette=palette,
+        style_bible_motifs=", ".join(bible.get("decorative_motifs") or []) or "delicate border filigree",
+        style_bible_textures=", ".join(bible.get("textures") or []) or "textured cardstock",
+        style_bible_identity=bible.get("visual_identity", "coordinated luxury stationery suite"),
+        scene_purpose=scene.get("scene_purpose") or f"Scene {idx + 1}",
+        scene_composition_strategy=get_scene_composition_strategy(role),
+        visual_direction=scene.get("visual_direction") or "stationery background artwork",
+        motion_elements=", ".join(motion),
+        typography_space_note=typography_note,
     )
-    return prompt
+    body = _llm(llm_prompt).strip().strip('"')
+    return f"{body} {IMAGE_CLOSING} Leave this area clear for typography: {typography_note}", motion
 
 
 def build_prompt_scene(state: dict) -> dict:
-    """Builds the image prompt for one scene. Runs in parallel via LangGraph Send."""
-    scene = state["_current_scene"]
-    inv = state["input"]
-    bible = state.get("style_bible") or {}
-
-    prompt = _construct_scene_image_prompt(scene, inv, bible)
-    image_prompt = _llm(prompt)
-
-    return {
-        "_prompt_results": [
-            {"scene_index": scene["scene_index"], "image_prompt": image_prompt}
-        ],
-    }
+    """Builds the image prompt for one scene. Runs in parallel via Send."""
+    scene, inv, bible = state["_current_scene"], state["input"], state.get("style_bible") or {}
+    image_prompt, motion = _build_image_prompt(scene, inv, bible)
+    return {"_prompt_results": [{
+        "scene_index": scene["scene_index"],
+        "image_prompt": image_prompt,
+        "motion_elements": motion,
+    }]}
 
 
 def collect_prompts(state: dict) -> dict:
-    """Merges all parallel prompt results back into scenes, then saves."""
-    prompt_map = {r["scene_index"]: r["image_prompt"] for r in state["_prompt_results"]}
+    by_idx = {r["scene_index"]: r for r in state["_prompt_results"]}  # later results win on re-runs
     updated = [
-        {**scene, "image_prompt": prompt_map.get(scene["scene_index"], "")}
-        for scene in state["scenes"]
+        {**sc,
+         "image_prompt": by_idx.get(sc["scene_index"], {}).get("image_prompt", ""),
+         "motion_elements": by_idx.get(sc["scene_index"], {}).get("motion_elements", [])}
+        for sc in state["scenes"]
     ]
-
     st = load_state(state["invitation_id"])
     st["scenes"] = updated
     save_state(state["invitation_id"], st)
-
     return {"scenes": updated}
 
 
-# ── Node 4: generate_images ───────────────────────────────────────────────────
+# ── Node 4: image generation (fan-out, or sequential for story_mode) ──────────
 
-def generate_images(state: dict) -> dict:
-    invitation_id = state["invitation_id"]
-    scenes = sorted(state["scenes"], key=lambda s: s["scene_index"])
-    story_mode = state["input"].get("story_mode", False)
-
-    path_map: dict[int, str] = {}
-
-    if story_mode:
-        prev_b64: str | None = None
-        for scene in scenes:
-            out = img_path(invitation_id, scene["scene_index"])
-            _generate_one_image(scene["image_prompt"], out, prev_b64)
-            path_map[scene["scene_index"]] = rel(out)
-            prev_b64 = _file_to_b64(out)
-    else:
-        def _task(scene):
-            out = img_path(invitation_id, scene["scene_index"])
-            _generate_one_image(scene["image_prompt"], out)
-            return scene["scene_index"], rel(out)
-
-        with concurrent.futures.ThreadPoolExecutor() as ex:
-            for idx, path_str in ex.map(_task, scenes):
-                path_map[idx] = path_str
-
-    updated = [
-        {**scene, "image_path": path_map[scene["scene_index"]]}
-        for scene in scenes
-    ]
-
-    st = load_state(invitation_id)
-    st["scenes"] = updated
-    save_state(invitation_id, st)
-
-    return {"scenes": updated}
+def _image_result(idx: int, path: str | None, error: str | None) -> dict:
+    return {"scene_index": idx, "image_path": path, "error": error}
 
 
-# ── Node 5: layout_text_scene (parallel worker, called via Send) ──────────────
-
-def layout_text_scene(state: dict) -> dict:
-    """
-    Runs the vision model to inspect the background image and select layout positioning.
-    Text lines are constructed deterministically in Python from validated text_data.
-    """
-    scene = state["_current_scene"]
-    inv = state["input"]
-    img_b64 = _file_to_b64(img_path(state["invitation_id"], scene["scene_index"]))
-
-    text_data = scene.get("text_data") or {}
-    lines = build_lines_from_text_data(text_data, scene["scene_index"])
-    text_summary = "\n".join(f"- [{l['role']}]: {l['text']}" for l in lines) or "Celebration"
-
-    prompt = LAYOUT_TEXT.format(
-        text_summary=text_summary,
-    )
-    raw = _vision(prompt, img_b64)
+def generate_image_scene(state: dict) -> dict:
+    """One scene, one image, retried independently. A failure is recorded, not raised."""
+    scene, inv_id = state["_current_scene"], state["invitation_id"]
+    idx = scene["scene_index"]
+    out = img_path(inv_id, idx)
     try:
-        lp = _parse_json(raw)
-        if not isinstance(lp, dict):
-            lp = {}
-    except Exception:
-        lp = {}
-
-    text_layer = build_text_layer(scene, inv, lp)
-
-    return {
-        "_layout_results": [
-            {"scene_index": scene["scene_index"], "text_layer": text_layer}
-        ],
-    }
+        _retry(lambda: _generate_one_image(scene["image_prompt"], out))
+        return {"_image_results": [_image_result(idx, rel(out), None)]}
+    except Exception as exc:
+        logger.error("Image generation failed for scene %s: %s", idx, exc)
+        return {"_image_results": [_image_result(idx, None, str(exc))]}
 
 
-def collect_layout(state: dict) -> dict:
-    """Merges all parallel layout results back into scenes and saves final state."""
-    layout_map = {r["scene_index"]: r.get("text_layer") for r in state["_layout_results"]}
-    updated = [
-        {**scene, "text_layer": layout_map.get(scene["scene_index"])}
-        for scene in state["scenes"]
-    ]
+def generate_images_sequential(state: dict) -> dict:
+    """story_mode: each scene sees the previous successful image as a reference."""
+    inv_id = state["invitation_id"]
+    results, prev = [], None
+    for scene in sorted(state["scenes"], key=lambda s: s["scene_index"]):
+        idx = scene["scene_index"]
+        out = img_path(inv_id, idx)
+        try:
+            _retry(lambda: _generate_one_image(scene["image_prompt"], out, prev))
+            results.append(_image_result(idx, rel(out), None))
+            prev = out
+        except Exception as exc:
+            logger.error("Image generation failed for scene %s: %s", idx, exc)
+            results.append(_image_result(idx, None, str(exc)))
+    return {"_image_results": results}
+
+
+def collect_images(state: dict) -> dict:
+    by_idx = {r["scene_index"]: r for r in state["_image_results"]}
+    updated = []
+    for sc in sorted(state["scenes"], key=lambda s: s["scene_index"]):
+        r = by_idx.get(sc["scene_index"], {})
+        updated.append({**sc, "image_path": r.get("image_path"), "image_error": r.get("error")})
+
+    failed = [s["scene_index"] for s in updated if not s["image_path"]]
+    if failed:
+        logger.error("Scenes without an image: %s (use regenerate_image to retry them)", failed)
+    if len(failed) == len(updated):
+        raise RuntimeError("Image generation failed for every scene.")
 
     st = load_state(state["invitation_id"])
     st["scenes"] = updated
     save_state(state["invitation_id"], st)
+    return {"scenes": updated}
 
+
+# ── Node 5: layout_text (computed in code) ────────────────────────────────────
+
+def layout_text(state: dict) -> dict:
+    inv, inv_id = state["input"], state["invitation_id"]
+    updated = []
+    for sc in state["scenes"]:
+        lp: dict[str, Any] = {}
+        if sc.get("image_path"):
+            try:
+                lines = build_lines_from_text_data(sc.get("text_data") or {}, sc["scene_index"])
+                lp = _pick_layout(img_path(inv_id, sc["scene_index"]), lines)
+            except Exception as exc:
+                logger.warning("Layout analysis failed for scene %s (%s); using defaults", sc["scene_index"], exc)
+        updated.append({**sc, "text_layer": build_text_layer(sc, inv, lp)})
+
+    st = load_state(inv_id)
+    st["scenes"] = updated
+    save_state(inv_id, st)
     return {"scenes": updated}
 
 
@@ -618,27 +724,27 @@ def collect_layout(state: dict) -> dict:
 @traceable(name="regenerate_image")
 def regenerate_image(invitation_id: str, scene_index: int, edited_prompt: str | None = None) -> str:
     """
-    Regenerates a single scene image while preserving the exact resolved Style Bible,
-    category defaults, user overrides, and scene_role from the original generation.
+    Regenerate one scene image (also use this to repair a scene whose image failed).
+    Keeps the saved Style Bible; refreshes the text layout for the new image.
     """
     st = load_state(invitation_id)
     inv = st["input"]
     scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
 
     if edited_prompt is None:
-        raw = _construct_scene_image_prompt(scene, inv, st.get("style_bible") or {})
-        edited_prompt = _llm(raw)
+        edited_prompt, scene["motion_elements"] = _build_image_prompt(scene, inv, st.get("style_bible") or {})
 
     scene["image_prompt"] = edited_prompt
     out = img_path(invitation_id, scene_index)
-    _generate_one_image(edited_prompt, out)
-    scene["image_path"] = rel(out)
+    _retry(lambda: _generate_one_image(edited_prompt, out))
+    scene["image_path"], scene["image_error"] = rel(out), None
 
-    # Patch scene back into state
-    st["scenes"] = [
-        scene if s["scene_index"] == scene_index else s
-        for s in st["scenes"]
-    ]
+    try:
+        lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_index)
+        scene["text_layer"] = build_text_layer(scene, inv, _pick_layout(out, lines))
+    except Exception as exc:
+        logger.warning("Layout refresh failed for scene %s: %s", scene_index, exc)
+
+    st["scenes"] = [scene if s["scene_index"] == scene_index else s for s in st["scenes"]]
     save_state(invitation_id, st)
-
     return scene["image_path"]
