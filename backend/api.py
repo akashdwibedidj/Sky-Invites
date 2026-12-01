@@ -76,16 +76,15 @@ from graph1.nodes import (
     style_bible,
     build_prompt_scene,
     collect_prompts,
-    layout_text_scene,
     build_text_layer,
     regenerate_image as node_regenerate_image,
     _generate_one_image,
-    _file_to_b64,
 )
 from graph2.nodes import (
     analyze_one_scene,
     generate_video_for_scene,
     format_should_move_as_strings,
+    _file_to_b64,
 )
 from app.render import render_project
 from app.render.adapter import frontend_to_project
@@ -542,14 +541,7 @@ def _generate_and_layout_single_scene(
         _generate_one_image(scene["image_prompt"], out, prev_b64)
         img_rel = rel(out)
 
-        state_for_layout = {
-            "invitation_id": invitation_id,
-            "input": inv_input,
-            "style_bible": style_bible_data,
-            "_current_scene": {**scene, "image_path": img_rel},
-        }
-        layout_res = layout_text_scene(state_for_layout)
-        text_layer = layout_res["_layout_results"][0]["text_layer"]
+        text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
 
         update_scene(
             invitation_id,
@@ -637,13 +629,7 @@ def run_regenerate_image_task(invitation_id: str, scene_index: int, prompt: Opti
 
         st = load_state(invitation_id)
         scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
-        layout_res = layout_text_scene({
-            "invitation_id": invitation_id,
-            "input": st["input"],
-            "style_bible": st["style_bible"],
-            "_current_scene": scene,
-        })
-        text_layer = layout_res["_layout_results"][0]["text_layer"]
+        text_layer = scene.get("text_layer")
         update_scene(invitation_id, scene_index, text_layer=text_layer, status="done", analyzed=False)
     except Exception as err:
         logger.error(f"[{invitation_id}] Scene {scene_index} regenerate failed: {err}")
