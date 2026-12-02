@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Download,
   Layers,
   Loader2,
   Move,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useInvitations } from '../context/InvitationContext';
 import { GOOGLE_FONT_OPTIONS } from '../data/mockInvitations';
-import { ApiError, editImageWithInstruction, patchScene, regenerateImage } from '../services/api';
+import { ApiError, downloadInvitationPdf, editImageWithInstruction, patchScene, regenerateImage } from '../services/api';
 import { useAuth } from '../site/context/AuthContext';
 import { InsufficientCreditsBanner } from './InsufficientCreditsBanner';
 import { TextAlignment, TextLayer, TextLine, TextPlacement } from '../types/invitation';
@@ -37,10 +38,13 @@ export const ImageReviewScreen: React.FC = () => {
   } = useInvitations();
 
   const { refreshCredits } = useAuth();
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editInstruction, setEditInstruction] = useState('');
   const [isEditingImage, setIsEditingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [insufficientCredits, setInsufficientCredits] = useState<{
     needed?: number;
     available?: number;
@@ -187,6 +191,40 @@ export const ImageReviewScreen: React.FC = () => {
           </button>
           <button
             type="button"
+            disabled={isDownloadingPdf || !activeInvitation.id}
+            onClick={async () => {
+              if (!activeInvitation.id || isDownloadingPdf) return;
+              setIsDownloadingPdf(true);
+              setPdfError(null);
+              try {
+                const { blob, filename } = await downloadInvitationPdf(activeInvitation.id);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+              } catch (err) {
+                setPdfError(
+                  err instanceof Error ? err.message : 'Could not generate PDF. Please try again.'
+                );
+              } finally {
+                setIsDownloadingPdf(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-medium text-stone-700 bg-white border border-stone-200 rounded-xl hover:bg-stone-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {isDownloadingPdf ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>{isDownloadingPdf ? 'Making PDF...' : 'Download PDF'}</span>
+          </button>
+          <button
+            type="button"
             onClick={handleConfirmAll}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-medium text-white bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] rounded-xl shadow-sm transition-colors cursor-pointer"
           >
@@ -196,6 +234,12 @@ export const ImageReviewScreen: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {pdfError && (
+        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          {pdfError}
+        </div>
+      )}
 
       {/* Main 3-Zone Workspace: Gallery Strip + Draggable 9:16 Canvas + Side Inspector */}
       <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -268,6 +312,13 @@ export const ImageReviewScreen: React.FC = () => {
                 scene={activeScene}
                 draggableText
                 showSafeFrameHint
+                selectedLineId={selectedLineId}
+                onSelectLine={(id) => setSelectedLineId(id)}
+                onAutoColorDetected={(color) =>
+                  updateAndPatchTextLayer((l) =>
+                    l.colorManuallySet ? l : { ...l, color }
+                  )
+                }
                 onTextPositionChange={(xOffset, yOffset) =>
                   updateSceneTextLayer(activeScene.id, (layer) => ({
                     ...layer,
@@ -320,32 +371,178 @@ export const ImageReviewScreen: React.FC = () => {
             </div>
 
             {/* Editable Lines */}
-            <div className="space-y-2.5">
-              {activeScene.textLayer.lines.map((line) => (
-                <div key={line.id} className="flex items-center gap-2">
-                  <span className="w-16 text-[10px] uppercase tracking-wider font-medium text-stone-400 shrink-0">
-                    {line.role}
-                  </span>
-                  <input
-                    type="text"
-                    value={line.text}
-                    onChange={(e) => handleUpdateLine(line.id, e.target.value)}
-                    onBlur={() => patchScene(activeScene, { text_layer: activeScene.textLayer }).catch(console.error)}
-                    className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-stone-200 bg-white text-stone-900 focus:outline-none focus:border-[var(--color-peacock)]"
-                  />
-                  {activeScene.textLayer.lines.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLine(line.id)}
-                      aria-label="Remove line"
-                      className="p-1.5 text-stone-400 hover:text-rose-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+            <div className="space-y-2">
+              {activeScene.textLayer.lines.map((line) => {
+                const isSelected = selectedLineId === line.id;
+                return (
+                  <div
+                    key={line.id}
+                    onClick={() => setSelectedLineId(line.id)}
+                    className={`flex items-center gap-2 rounded-lg p-1 transition-colors cursor-pointer ${
+                      isSelected ? 'bg-amber-50/70 ring-1 ring-[#B88B58]/50' : 'hover:bg-stone-50'
+                    }`}
+                  >
+                    <span className="w-16 text-[10px] uppercase tracking-wider font-medium text-stone-400 shrink-0 pl-1">
+                      {line.role}
+                    </span>
+                    <input
+                      type="text"
+                      value={line.text}
+                      onFocus={() => setSelectedLineId(line.id)}
+                      onChange={(e) => handleUpdateLine(line.id, e.target.value)}
+                      onBlur={() => patchScene(activeScene, { text_layer: activeScene.textLayer }).catch(console.error)}
+                      className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-stone-200 bg-white text-stone-900 focus:outline-none focus:border-[var(--color-peacock)]"
+                    />
+                    {activeScene.textLayer.lines.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteLine(line.id);
+                        }}
+                        aria-label="Remove line"
+                        className="p-1.5 text-stone-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+
+            {/* Selected Element Controls */}
+            {(() => {
+              const activeLine =
+                activeScene.textLayer.lines.find((l) => l.id === selectedLineId) ??
+                activeScene.textLayer.lines[0];
+              if (!activeLine) return null;
+              const baseSize = activeScene.textLayer.fontSize;
+              const defaultRolePx =
+                activeLine.role === 'heading'
+                  ? Math.round(baseSize * 1.18)
+                  : activeLine.role === 'subheading' || activeLine.isHighlighted
+                    ? Math.round(baseSize * 0.78)
+                    : activeLine.role === 'kicker'
+                      ? Math.round(baseSize * 0.44)
+                      : activeLine.role === 'footer'
+                        ? Math.round(baseSize * 0.48)
+                        : Math.round(baseSize * 0.56);
+              const currentLineSize = activeLine.fontSize ?? defaultRolePx;
+              const currentLineColor = activeLine.color ?? activeScene.textLayer.color;
+              const highlightTarget = activeScene.textLayer.highlightTarget ?? 'date';
+
+              const setHighlight = (target: 'date' | 'event') => {
+                updateAndPatchTextLayer((layer) => ({
+                  ...layer,
+                  highlightTarget: target,
+                  lines: layer.lines.map((l) => {
+                    if (l.role === 'heading' || l.role === 'kicker' || l.role === 'footer') {
+                      return l;
+                    }
+                    const looksLikeDate = /\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday/i.test(
+                      l.text
+                    );
+                    const shouldHighlight = target === 'date' ? looksLikeDate : !looksLikeDate;
+                    return { ...l, isHighlighted: shouldHighlight };
+                  }),
+                }));
+              };
+
+              return (
+                <div className="rounded-xl bg-stone-50 border border-stone-200/80 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-stone-700">
+                      Selected: <span className="uppercase text-[var(--color-peacock)]">{activeLine.role}</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex items-center rounded-lg border border-stone-200 bg-white overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateAndPatchTextLayer((l) => ({
+                              ...l,
+                              lines: l.lines.map((item) =>
+                                item.id === activeLine.id
+                                  ? { ...item, fontSize: Math.max(10, currentLineSize - 2) }
+                                  : item
+                              ),
+                            }))
+                          }
+                          aria-label="Decrease selected text size"
+                          className="px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="px-2 text-[11px] tabular-nums text-stone-600">
+                          {currentLineSize}px
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateAndPatchTextLayer((l) => ({
+                              ...l,
+                              lines: l.lines.map((item) =>
+                                item.id === activeLine.id
+                                  ? { ...item, fontSize: Math.min(42, currentLineSize + 2) }
+                                  : item
+                              ),
+                            }))
+                          }
+                          aria-label="Increase selected text size"
+                          className="px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <input
+                        type="color"
+                        value={currentLineColor}
+                        onChange={(e) =>
+                          updateAndPatchTextLayer((l) => ({
+                            ...l,
+                            colorManuallySet: true,
+                            lines: l.lines.map((item) =>
+                              item.id === activeLine.id ? { ...item, color: e.target.value } : item
+                            ),
+                          }))
+                        }
+                        aria-label="Selected element color"
+                        className="w-6 h-6 rounded-full border border-stone-300 cursor-pointer p-0 bg-transparent"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1.5 border-t border-stone-200/70">
+                    <span className="text-[11px] font-medium text-stone-600">Highlight style</span>
+                    <div className="inline-flex rounded-lg bg-stone-200/70 p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setHighlight('date')}
+                        className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer transition-colors ${
+                          highlightTarget === 'date'
+                            ? 'bg-white text-stone-900 shadow-xs'
+                            : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        Date
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHighlight('event')}
+                        className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer transition-colors ${
+                          highlightTarget === 'event'
+                            ? 'bg-white text-stone-900 shadow-xs'
+                            : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        Event / Function
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Fonts & Size */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-stone-100">
@@ -429,7 +626,7 @@ export const ImageReviewScreen: React.FC = () => {
                       key={hex}
                       type="button"
                       onClick={() =>
-                        updateSceneTextLayer(activeScene.id, (l) => ({ ...l, color: hex }))
+                        updateAndPatchTextLayer((l) => ({ ...l, color: hex, colorManuallySet: true }))
                       }
                       style={{ backgroundColor: hex }}
                       aria-label={`Color ${hex}`}
@@ -444,9 +641,10 @@ export const ImageReviewScreen: React.FC = () => {
                     type="color"
                     value={activeScene.textLayer.color}
                     onChange={(e) =>
-                      updateSceneTextLayer(activeScene.id, (l) => ({
+                      updateAndPatchTextLayer((l) => ({
                         ...l,
                         color: e.target.value,
+                        colorManuallySet: true,
                       }))
                     }
                     aria-label="Custom text color"

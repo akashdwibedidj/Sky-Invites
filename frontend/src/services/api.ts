@@ -853,3 +853,30 @@ export async function getSavedInvitation(invitationId: string): Promise<Invitati
     scenes,
   };
 }
+
+export async function downloadInvitationPdf(
+  invitationId: string
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`${API_URL}/api/invitations/${invitationId}/pdf`, {
+    headers: authHeaders(),
+  });
+  if (res.status === 401) {
+    handle401();
+    throw new ApiError('Not authenticated', 401);
+  }
+  if (!res.ok) {
+    let message = 'Could not generate PDF. Please try again.';
+    try {
+      const errData = await res.json();
+      if (errData?.detail) message = String(errData.detail);
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiError(message, res.status);
+  }
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  const filename = match?.[1] || `sky-invites-${invitationId.slice(0, 8)}.pdf`;
+  const blob = await res.blob();
+  return { blob, filename };
+}

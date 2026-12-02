@@ -50,6 +50,16 @@ def map_transition(frontend_trans: Optional[str]) -> Transition:
     return TRANSITION_MAP.get(frontend_trans, "fade")
 
 
+def find_scene_image(invitation_id: str, scene_idx: int, media_dir: Path) -> Optional[Path]:
+    """Return the still image path (png or jpg) for a scene, or None if not generated yet."""
+    inv_dir = media_dir / invitation_id
+    for ext in ("png", "jpg"):
+        candidate = inv_dir / f"scene_{scene_idx}.{ext}"
+        if candidate.exists() and candidate.stat().st_size > 0:
+            return candidate
+    return None
+
+
 def ensure_video_clip(
     invitation_id: str,
     scene_idx: int,
@@ -73,9 +83,7 @@ def ensure_video_clip(
             logger.warning(f"Video clip {video_path} is invalid: {e}; falling back to image")
 
     # Fallback to still image
-    png_path = inv_dir / f"scene_{scene_idx}.png"
-    jpg_path = inv_dir / f"scene_{scene_idx}.jpg"
-    img_path = png_path if png_path.exists() else (jpg_path if jpg_path.exists() else None)
+    img_path = find_scene_image(invitation_id, scene_idx, media_dir)
 
     if not img_path or not img_path.exists():
         raise RuntimeError(f"Scene {scene_idx + 1} has no video clip or still image in {inv_dir}")
@@ -101,6 +109,100 @@ def ensure_video_clip(
     return out_clip
 
 
+def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
+    """Convert a frontend scene dict's textLayer config into renderer TextLayer objects."""
+    text_layer_cfg = sc.get("textLayer") or {}
+    raw_lines = text_layer_cfg.get("lines") or []
+    heading_font = text_layer_cfg.get("headingFont") or "Playfair Display"
+    body_font = text_layer_cfg.get("bodyFont") or "Cormorant Garamond"
+    base_font_size = float(text_layer_cfg.get("fontSize") or 22)
+    color = text_layer_cfg.get("color") or "#FFFFFF"
+    alignment = text_layer_cfg.get("alignment") or "center"
+    if alignment not in ("left", "center", "right"):
+        alignment = "center"
+    placement = text_layer_cfg.get("placement") or "center"
+    x_offset_pct = float(text_layer_cfg.get("xOffset") or 0)
+    y_offset_pct = float(text_layer_cfg.get("yOffset") or 0)
+    anim_preset = map_text_animation(text_layer_cfg.get("animation"))
+    seq_delay_ms = float(text_layer_cfg.get("sequentialDelayMs") or 250)
+
+    lines_data: list[tuple[str, str, str, bool, int, float, str]] = []
+    for l_idx, line in enumerate(raw_lines):
+        text = str(line.get("text") or "").strip()
+        if not text:
+            continue
+        role = str(line.get("role") or "detail").lower()
+        line_color = str(line.get("color") or color)
+        custom_size = line.get("fontSize")
+        is_highlighted = bool(line.get("isHighlighted"))
+
+        if role == "kicker":
+            font = body_font
+            scale = 0.72
+            bold = False
+        elif role == "title":
+            font = heading_font
+            scale = 1.45
+            bold = True
+        else:
+            font = body_font
+            scale = 0.88
+            bold = False
+
+        px_size = int(round((float(custom_size) if custom_size else base_font_size * scale) * 2.77))
+        px_size = max(24, min(220, px_size))
+        lines_data.append((text, font, line_color, bold, px_size, l_idx * (seq_delay_ms / 1000.0), role))
+
+    layers: list[TextLayer] = []
+    if not lines_data:
+        return layers
+
+    if placement == "top":
+        y_center_base = 0.22
+    elif placement == "bottom":
+        y_center_base = 0.78
+    else:
+        y_center_base = 0.50
+
+    y_center_pct = max(0.10, min(0.90, y_center_base + (y_offset_pct / 100.0)))
+    x_pos_pct = max(0.08, min(0.92, 0.50 + (x_offset_pct / 100.0)))
+
+    total_height_pct = sum((px / 1920.0) * 1.45 for _, _, _, _, px, _, _ in lines_data)
+    current_y_pct = y_center_pct - (total_height_pct / 2.0)
+
+    for l_idx, (text, font, l_color, bold, px_size, start_time, role) in enumerate(lines_data):
+        line_h_pct = (px_size / 1920.0) * 1.45
+        line_center_y = current_y_pct + (line_h_pct / 2.0)
+        current_y_pct += line_h_pct
+
+        layers.append(
+            TextLayer(
+                id=f"{scene_id}_l{l_idx}",
+                text=text,
+                font=font,
+                size=px_size,
+                color=l_color,
+                bold=bold,
+                align=alignment,  # type: ignore
+                x=x_pos_pct,
+                y=max(0.08, min(0.92, line_center_y)),
+                max_width=0.84,
+                bg_color="#FFFFFF" if role == "title" and l_color.upper() in ("#292524", "#000000") else None,
+                bg_opacity=0.0,
+                stroke_width=0,
+                stroke_color="#000000",
+                shadow=True,
+                start=start_time,
+                end=None,
+                anim_in=anim_preset,
+                anim_in_duration=0.6,
+                anim_out="fade",
+                anim_out_duration=0.5,
+            )
+        )
+    return layers
+
+
 def frontend_to_project(
     invitation_id: str,
     frontend_scenes: list[dict[str, Any]],
@@ -119,116 +221,7 @@ def frontend_to_project(
         duration = float(sc.get("durationSec") or 5.0)
 
         clip_path = ensure_video_clip(invitation_id, scene_idx, media_dir, work_dir, duration)
-
-        text_layer_cfg = sc.get("textLayer") or {}
-        raw_lines = text_layer_cfg.get("lines") or []
-        heading_font = text_layer_cfg.get("headingFont") or "Playfair Display"
-        body_font = text_layer_cfg.get("bodyFont") or "Cormorant Garamond"
-        base_font_size = float(text_layer_cfg.get("fontSize") or 22)
-        color = text_layer_cfg.get("color") or "#FFFFFF"
-        alignment = text_layer_cfg.get("alignment") or "center"
-        if alignment not in ("left", "center", "right"):
-            alignment = "center"
-        placement = text_layer_cfg.get("placement") or "center"
-        x_offset_pct = float(text_layer_cfg.get("xOffset") or 0)
-        y_offset_pct = float(text_layer_cfg.get("yOffset") or 0)
-        anim_preset = map_text_animation(text_layer_cfg.get("animation"))
-        seq_delay_ms = float(text_layer_cfg.get("sequentialDelayMs") or 250)
-
-        # Filter active non-empty lines
-        lines_data: list[tuple[str, str, str, bool, int, float]] = []
-        for l_idx, line in enumerate(raw_lines):
-            text = str(line.get("text") or "").strip()
-            if not text:
-                continue
-            role = str(line.get("role") or "detail").lower()
-
-            if role == "kicker":
-                font = body_font
-                bold = False
-                text = text.upper()
-                size = max(18, round(base_font_size * 0.44 * SCALE_FACTOR))
-                lh = 1.2
-            elif role == "heading":
-                font = heading_font
-                bold = True
-                size = max(24, round(base_font_size * 1.18 * SCALE_FACTOR))
-                lh = 1.16
-            elif role == "subheading":
-                # Condition 2: Use regular file in export (do not add italic files)
-                font = body_font
-                bold = False
-                size = max(20, round(base_font_size * 0.66 * SCALE_FACTOR))
-                lh = 1.38
-            elif role == "footer":
-                font = body_font
-                bold = False
-                size = max(16, round(base_font_size * 0.48 * SCALE_FACTOR))
-                lh = 1.3
-            else:  # detail
-                font = body_font
-                bold = False
-                size = max(18, round(base_font_size * 0.56 * SCALE_FACTOR))
-                lh = 1.4
-
-            lines_data.append((str(line.get("id") or f"l-{idx}-{l_idx}"), text, font, bold, size, lh))
-
-        # Vertical layout calculation following PhoneFrame.tsx
-        gap = 20  # pixels on 1080x1920 (equivalent to gap-1.5 in preview)
-        line_heights = [round(size * lh) for _, _, _, _, size, lh in lines_data]
-        total_h = sum(line_heights) + max(0, len(lines_data) - 1) * gap
-        y_offset_px = (y_offset_pct / 100.0) * 1920.0
-
-        if placement == "top":
-            top_y = 140.0 + y_offset_px
-        elif placement == "bottom":
-            bottom_y = 1920.0 - 140.0 + y_offset_px
-            top_y = bottom_y - total_h
-        else:  # center
-            center_y = 960.0 + y_offset_px
-            top_y = center_y - (total_h / 2.0)
-
-        layers: list[TextLayer] = []
-        running_y = top_y
-
-        for i, (l_id, text, font, bold, size, _) in enumerate(lines_data):
-            lh_px = line_heights[i]
-            line_center_y = running_y + (lh_px / 2.0)
-            running_y += lh_px + gap
-
-            y_fraction = max(0.05, min(0.95, line_center_y / 1920.0))
-            x_fraction = max(0.1, min(0.9, 0.5 + (x_offset_pct / 100.0)))
-
-            start_time = round(0.5 + (i * seq_delay_ms) / 1000.0, 3)
-            # Ensure text layer starts before the scene ends
-            if start_time >= duration - 0.2:
-                start_time = max(0.1, duration - 0.5)
-
-            layers.append(
-                TextLayer(
-                    id=f"{scene_id}_{l_id}",
-                    text=text,
-                    font=font,
-                    bold=bold,
-                    size=size,
-                    color=color,
-                    align=alignment,
-                    x=round(x_fraction, 4),
-                    y=round(y_fraction, 4),
-                    max_width=0.86,
-                    line_spacing=1.2,
-                    stroke_width=0,
-                    stroke_color="#000000",
-                    shadow=True,
-                    start=start_time,
-                    end=None,
-                    anim_in=anim_preset,
-                    anim_in_duration=0.6,
-                    anim_out="fade",
-                    anim_out_duration=0.5,
-                )
-            )
-
+        layers = build_scene_layers(sc, scene_id)
         scenes.append(Scene(id=scene_id, clip=clip_path, duration=duration, layers=layers))
 
     # Overall project transition from first scene's transitionAfter or explicitly passed

@@ -88,6 +88,7 @@ from graph2.nodes import (
 )
 from app.render import render_project
 from app.render.adapter import frontend_to_project
+from app.render.pdf_export import render_invitation_pdf
 from auth import decode_access_token, sign_media_url, verify_media_signature
 from auth_routes import router as auth_router, get_current_user
 from leads_routes import router as leads_router
@@ -1169,6 +1170,42 @@ def patch_scene(
         "invitation_id": invitation_id,
         "scene": backend_scene_to_frontend(updated_scene, invitation_id, fresh_st.get("input", {})),
     }
+
+
+@app.get("/api/invitations/{invitation_id}/pdf")
+def download_invitation_pdf(
+    invitation_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    from fastapi.responses import Response
+
+    st = _load_and_assert_owner(invitation_id, current_user)
+    inv_input = st.get("input", {})
+    scenes = [
+        backend_scene_to_frontend(s, invitation_id, inv_input)
+        for s in sorted(st.get("scenes", []), key=lambda x: x["scene_index"])
+    ]
+
+    try:
+        pdf_bytes = render_invitation_pdf(invitation_id, scenes, MEDIA_DIR)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        logger.error(f"[{invitation_id}] PDF export failed: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not generate PDF. Please try again.",
+        )
+
+    fe_inv = inv_input.get("frontend_invitation") or {}
+    raw_name = fe_inv.get("title") or inv_input.get("couple_names") or f"sky-invites-{invitation_id[:8]}"
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw_name)).strip("-.") or "sky-invites"
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'},
+    )
 
 
 @app.post("/api/export-video", status_code=status.HTTP_202_ACCEPTED)

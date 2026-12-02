@@ -117,6 +117,9 @@ export interface TextLine {
   id: string;
   role: 'kicker' | 'heading' | 'subheading' | 'detail' | 'footer';
   text: string;
+  fontSize?: number; // optional per-line size override (px in 9:16 preview)
+  color?: string; // optional per-line color override
+  isHighlighted?: boolean; // optional highlight override (e.g. date vs event)
 }
 
 export interface TextLayer {
@@ -125,6 +128,8 @@ export interface TextLayer {
   bodyFont: string;
   fontSize: number; // multiplier or base px in 9:16 preview (e.g., 14-32)
   color: string;
+  colorManuallySet?: boolean; // true once user manually picks a color
+  highlightTarget?: 'date' | 'event'; // which element gets subheading highlight (default: 'date')
   alignment: TextAlignment;
   placement: TextPlacement;
   xOffset: number; // percentage offset -35 to 35

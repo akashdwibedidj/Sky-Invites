@@ -19,6 +19,9 @@ interface PhoneFrameProps {
   animateText?: boolean;
   draggableText?: boolean;
   onTextPositionChange?: (xOffset: number, yOffset: number) => void;
+  selectedLineId?: string | null;
+  onSelectLine?: (lineId: string) => void;
+  onAutoColorDetected?: (color: string) => void;
   playbackTrigger?: number;
   className?: string;
   compact?: boolean;
@@ -70,6 +73,8 @@ const AnimatedTextLine: React.FC<{
   baseFontSize: number;
   color: string;
   compact?: boolean;
+  isSelected?: boolean;
+  onSelect?: () => void;
 }> = ({
   line,
   index,
@@ -81,60 +86,83 @@ const AnimatedTextLine: React.FC<{
   baseFontSize,
   color,
   compact,
+  isSelected,
+  onSelect,
 }) => {
   const scale = compact ? 0.56 : 1;
   const delaySec = (index * sequentialDelayMs) / 1000;
+  const lineColor = line.color || color;
 
   const getLineStyle = (): React.CSSProperties => {
+    const customPx = line.fontSize ? Math.max(8, Math.round(line.fontSize * scale)) : null;
+
     if (line.role === 'kicker') {
       return {
         fontFamily: `"${bodyFont}", sans-serif`,
-        fontSize: `${Math.max(8, Math.round(baseFontSize * 0.44 * scale))}px`,
+        fontSize: `${customPx ?? Math.max(8, Math.round(baseFontSize * 0.44 * scale))}px`,
         letterSpacing: '0.16em',
         textTransform: 'uppercase',
         opacity: 0.78,
-        color,
+        color: lineColor,
       };
     }
     if (line.role === 'heading') {
       return {
         fontFamily: `"${headingFont}", serif`,
-        fontSize: `${Math.max(13, Math.round(baseFontSize * 1.18 * scale))}px`,
+        fontSize: `${customPx ?? Math.max(13, Math.round(baseFontSize * 1.18 * scale))}px`,
         lineHeight: 1.16,
         fontWeight: 600,
-        color,
+        color: lineColor,
       };
     }
-    if (line.role === 'subheading') {
+    if (line.role === 'subheading' || line.isHighlighted) {
       return {
         fontFamily: `"${bodyFont}", serif`,
-        fontSize: `${Math.max(10, Math.round(baseFontSize * 0.66 * scale))}px`,
-        lineHeight: 1.38,
-        fontStyle: 'italic',
-        opacity: 0.92,
-        color,
+        fontSize: `${customPx ?? Math.max(11, Math.round(baseFontSize * 0.78 * scale))}px`,
+        lineHeight: 1.32,
+        fontWeight: 600,
+        opacity: 0.98,
+        color: lineColor,
       };
     }
     if (line.role === 'footer') {
       return {
         fontFamily: `"${bodyFont}", sans-serif`,
-        fontSize: `${Math.max(8, Math.round(baseFontSize * 0.48 * scale))}px`,
+        fontSize: `${customPx ?? Math.max(8, Math.round(baseFontSize * 0.48 * scale))}px`,
         letterSpacing: '0.06em',
         opacity: 0.8,
-        color,
+        color: lineColor,
       };
     }
     return {
       fontFamily: `"${bodyFont}", sans-serif`,
-      fontSize: `${Math.max(9, Math.round(baseFontSize * 0.56 * scale))}px`,
+      fontSize: `${customPx ?? Math.max(9, Math.round(baseFontSize * 0.56 * scale))}px`,
       lineHeight: 1.4,
       opacity: 0.9,
-      color,
+      color: lineColor,
     };
   };
 
+  const wrapperClass = `max-w-full break-words ${
+    onSelect
+      ? `cursor-pointer rounded px-1.5 py-0.5 transition-all ${
+          isSelected ? 'ring-1 ring-[#B88B58] bg-black/15' : 'hover:bg-black/10'
+        }`
+      : ''
+  }`;
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (!onSelect) return;
+    e.stopPropagation();
+    onSelect();
+  };
+
   if (!animateText) {
-    return <div style={getLineStyle()}>{line.text}</div>;
+    return (
+      <div onClick={handleClick} className={wrapperClass} style={getLineStyle()}>
+        {line.text}
+      </div>
+    );
   }
 
   if (animation === 'Typewriter') {
@@ -239,6 +267,9 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   animateText = false,
   draggableText = false,
   onTextPositionChange,
+  selectedLineId = null,
+  onSelectLine,
+  onAutoColorDetected,
   playbackTrigger = 0,
   className = '',
   compact = false,
@@ -291,8 +322,8 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
     const rect = containerRef.current.getBoundingClientRect();
     const dxPct = ((e.clientX - dragStartRef.current.pointerX) / rect.width) * 100;
     const dyPct = ((e.clientY - dragStartRef.current.pointerY) / rect.height) * 100;
-    const nextX = Math.max(-32, Math.min(32, Math.round(dragStartRef.current.startXOffset + dxPct)));
-    const nextY = Math.max(-36, Math.min(36, Math.round(dragStartRef.current.startYOffset + dyPct)));
+    const nextX = Math.max(-20, Math.min(20, Math.round(dragStartRef.current.startXOffset + dxPct)));
+    const nextY = Math.max(-28, Math.min(28, Math.round(dragStartRef.current.startYOffset + dyPct)));
     onTextPositionChange(nextX, nextY);
   };
 
@@ -329,8 +360,33 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
           <img
             src={scene.imageUrl}
             alt={scene.title}
+            crossOrigin="anonymous"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
+            onLoad={(e) => {
+              if (textLayer.colorManuallySet || !onAutoColorDetected) return;
+              try {
+                const img = e.currentTarget;
+                const canvas = document.createElement('canvas');
+                canvas.width = 32;
+                canvas.height = 32;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                ctx.drawImage(img, 0, 0, 32, 32);
+                const yStart = textLayer.placement === 'top' ? 0 : textLayer.placement === 'bottom' ? 20 : 8;
+                const yHeight = 12;
+                const data = ctx.getImageData(4, yStart, 24, yHeight).data;
+                let totalLum = 0;
+                const count = data.length / 4;
+                for (let i = 0; i < data.length; i += 4) {
+                  totalLum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                }
+                const avgLum = totalLum / Math.max(1, count);
+                onAutoColorDetected(avgLum < 135 ? '#FFFFFF' : '#1C1917');
+              } catch {
+                // Ignore CORS canvas taint errors
+              }
+            }}
             className="w-full h-full object-cover"
           />
         ) : (
@@ -366,7 +422,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
 
       {/* Layer 3: Independent Editable Text Overlay Layer */}
       <div
-        className={`absolute inset-0 z-30 flex flex-col ${placementClass} px-5 pointer-events-none`}
+        className={`absolute inset-0 z-30 flex flex-col ${placementClass} px-[7%] py-[7%] pointer-events-none overflow-hidden`}
       >
         <div
           onPointerDown={handlePointerDown}
@@ -376,9 +432,9 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
           style={{
             transform: `translate(${textLayer.xOffset}%, ${textLayer.yOffset}%)`,
           }}
-          className={`flex flex-col ${alignClass} gap-1.5 w-full transition-shadow ${
+          className={`flex flex-col ${alignClass} gap-1.5 w-full max-w-full transition-shadow ${
             draggableText
-              ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl p-3 border ${
+              ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl p-2 border ${
                   isDragging
                     ? 'border-[#B88B58] bg-white/45 backdrop-blur-[2px] shadow-md'
                     : 'border-dashed border-[#B88B58]/55 hover:border-[#B88B58] hover:bg-white/25'
@@ -399,6 +455,8 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
               baseFontSize={textLayer.fontSize}
               color={textLayer.color}
               compact={compact}
+              isSelected={selectedLineId === line.id}
+              onSelect={onSelectLine ? () => onSelectLine(line.id) : undefined}
             />
           ))}
         </div>
