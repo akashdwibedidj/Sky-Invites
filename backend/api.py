@@ -241,6 +241,20 @@ class CreateScenesRequest(BaseModel):
         return v
 
 
+class DesignQuestionsRequest(BaseModel):
+    invitation_type: str = Field(default="Wedding", max_length=100)
+    details: dict[str, Any] = {}
+
+    @field_validator("details")
+    @classmethod
+    def validate_details_size(cls, v: dict[str, Any]) -> dict[str, Any]:
+        serialized = json.dumps(v, ensure_ascii=False)
+        if len(serialized.encode("utf-8")) > MAX_INVITATION_DICT_BYTES:
+            raise ValueError(f"Details payload exceeds {MAX_INVITATION_DICT_BYTES} bytes")
+        _check_nested_string_lengths(v, MAX_INVITATION_FIELD_LEN)
+        return v
+
+
 class GenerateImagesRequest(BaseModel):
     invitation_id: str
     story_driven: bool = False
@@ -380,6 +394,14 @@ def frontend_to_backend_input(inv: dict[str, Any]) -> dict[str, Any]:
 
     category = normalize_category(inv.get("type", "Wedding"))
 
+    raw_answers = inv.get("designAnswers")
+    design_answers: dict[str, str] = {}
+    if isinstance(raw_answers, dict):
+        for key in ("artStyle", "feeling", "personalTouch"):
+            val = raw_answers.get(key)
+            if isinstance(val, str) and val.strip():
+                design_answers[key] = val.strip()[:100]
+
     return {
         "invitation_type": category,
         "bride_name": details.get("brideName", ""),
@@ -400,6 +422,7 @@ def frontend_to_backend_input(inv: dict[str, Any]) -> dict[str, Any]:
         "body_font": design.get("bodyFont", "Cormorant Garamond"),
         "text_animation": design.get("textAnimation", "Slide-up"),
         "duration_per_scene": design.get("durationPerScene", 5),
+        "design_answers": design_answers,
     }
 
 
@@ -796,6 +819,120 @@ def serve_media(
         raise HTTPException(status_code=404, detail="Not found")
 
     return FileResponse(str(target))
+
+
+# ── Design Questions (3-question step before image generation) ────────────────
+
+_DEFAULT_DESIGN_QUESTIONS: dict[str, Any] = {
+    "art_styles": [
+        {"id": "mughal-art", "name": "Mughal Art", "description": "Ornate arches, miniature brushwork, and royal gold accents."},
+        {"id": "floral", "name": "Floral", "description": "Lush botanical blooms, soft petals, and garden romance."},
+        {"id": "watercolor", "name": "Watercolor", "description": "Soft hand-painted washes with dreamy organic edges."},
+        {"id": "traditional", "name": "Traditional", "description": "Classic heritage motifs, rich borders, and timeless elegance."},
+        {"id": "god-related", "name": "God Related (Devotional)", "description": "Sacred blessings, temple bells, diyas, and auspicious symbols."},
+        {"id": "3d", "name": "3D", "description": "Sculpted depth, soft studio lighting, and tactile dimensional forms."},
+        {"id": "caricature", "name": "Caricature", "description": "Playful illustrated charm with lighthearted storytelling."},
+        {"id": "futuristic", "name": "Futuristic", "description": "Sleek metallic lines, glowing accents, and modern geometry."},
+    ],
+    "feelings": ["Happy", "Romantic", "Royal", "Peaceful", "Nature", "Funny"],
+    "personal_touch": {
+        "question": "Is there a special symbol, flower, or place you would love to see in the artwork?",
+        "suggestions": ["Marigold & jasmine", "Peacock feathers", "Starry night sky", "City skyline"],
+    },
+}
+
+
+def _validate_design_questions(data: Any) -> dict[str, Any] | None:
+    if not isinstance(data, dict):
+        return None
+    styles = data.get("art_styles")
+    feelings = data.get("feelings")
+    pt = data.get("personal_touch")
+    if not isinstance(styles, list) or not (6 <= len(styles) <= 8):
+        return None
+    clean_styles = []
+    for s in styles:
+        if not isinstance(s, dict):
+            return None
+        sid = str(s.get("id") or "").strip().lower().replace(" ", "-")
+        name = str(s.get("name") or "").strip()
+        desc = str(s.get("description") or "").strip()
+        if not sid or not name or not desc:
+            return None
+        clean_styles.append({"id": sid, "name": name, "description": desc})
+    if not isinstance(feelings, list) or not (4 <= len(feelings) <= 6):
+        return None
+    clean_feelings = [str(f).strip() for f in feelings if str(f).strip()]
+    if len(clean_feelings) < 4:
+        return None
+    if not isinstance(pt, dict):
+        return None
+    q = str(pt.get("question") or "").strip()
+    sugs = pt.get("suggestions")
+    if not q or not isinstance(sugs, list):
+        return None
+    clean_sugs = [str(x).strip() for x in sugs if str(x).strip()][:4]
+    if len(clean_sugs) < 3:
+        return None
+    return {
+        "art_styles": clean_styles,
+        "feelings": clean_feelings,
+        "personal_touch": {"question": q, "suggestions": clean_sugs},
+    }
+
+
+@app.post("/api/design-questions")
+@user_limiter.limit(RATE_LIMIT_CREATE_SCENES)
+def design_questions_endpoint(
+    request: Request,
+    req: DesignQuestionsRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Generate tailored 3-question options using TEXT_LLM_MODEL. Never deducts credits."""
+    from config import TEXT_LLM_MODEL, OPENAI_TEXT_TIMEOUT_SECONDS
+    from graph1.nodes import openai_client, _parse_json
+
+    prompt = (
+        "You are helping a user choose the visual direction for an invitation.\n"
+        f"Invitation type: {req.invitation_type}\n"
+        f"Details: {json.dumps(req.details, ensure_ascii=False)}\n\n"
+        "Return ONLY valid JSON (no markdown) with this exact structure:\n"
+        "{\n"
+        '  "art_styles": [\n'
+        '    {"id": "kebab-case-id", "name": "Style Name", "description": "One short line."}\n'
+        "  ],\n"
+        '  "feelings": ["Happy", "Romantic", ...],\n'
+        '  "personal_touch": {\n'
+        '    "question": "One specific personal question for this invitation?",\n'
+        '    "suggestions": ["Option 1", "Option 2", "Option 3", "Option 4"]\n'
+        "  }\n"
+        "}\n\n"
+        "Rules:\n"
+        "- art_styles: pick 6 to 8 styles that suit this invitation type and details from: "
+        "mughal-art (Mughal Art), floral (Floral), futuristic (Futuristic), caricature (Caricature), "
+        "god-related (God Related (Devotional)), traditional (Traditional), watercolor (Watercolor), "
+        "animals (Animals), birds (Birds), 3d (3D), botanical-line-art (Botanical Line Art), "
+        "art-deco (Art Deco).\n"
+        "- For example, include god-related for wedding or baby shower if fitting, not for corporate.\n"
+        "- feelings: 4 to 6 single-word or two-word mood options suited to this invitation.\n"
+        "- personal_touch: ONE warm, specific question (e.g. favorite flower, pet, city, shared hobby, special symbol) "
+        "with 3 to 4 short tappable suggestions.\n"
+        "- English only."
+    )
+    try:
+        resp = openai_client.responses.create(
+            model=TEXT_LLM_MODEL,
+            input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+            timeout=OPENAI_TEXT_TIMEOUT_SECONDS,
+        )
+        parsed = _parse_json(resp.output_text)
+        validated = _validate_design_questions(parsed)
+        if validated:
+            return {"questions": validated, "fallback": False}
+    except Exception as exc:
+        logger.warning("design-questions LLM call failed, using fallback: %s", exc)
+
+    return {"questions": _DEFAULT_DESIGN_QUESTIONS, "fallback": True}
 
 
 # ── Invitation Endpoints ───────────────────────────────────────────────────────

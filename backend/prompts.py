@@ -69,6 +69,7 @@ Rules:
   two focal accents; corners must not all be identical.
 - No people, no mockups, no text or logos in the artwork.
 - User vision overrides: {user_vision}
+- User 3-question preferences (honor strongly when provided): {design_answers_note}
 - {photorealism_instruction}
 
 Invitation details:
@@ -95,6 +96,7 @@ THIS SCENE:
 - Purpose: {scene_purpose}
 - Composition: {scene_composition_strategy}
 - Direction: {visual_direction}
+{design_answers_block}
 
 MOTION-READY ELEMENTS (required):
 Show {motion_elements} clearly visible and caught mid-motion (petals mid-fall, fabric mid-flow,

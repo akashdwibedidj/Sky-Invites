@@ -14,6 +14,7 @@ import { DashboardScreen } from './components/DashboardScreen';
 import { CreateTypeScreen } from './components/CreateTypeScreen';
 import { DetailsFormScreen } from './components/DetailsFormScreen';
 import { DesignPreferencesScreen } from './components/DesignPreferencesScreen';
+import { DesignQuestionsScreen } from './components/DesignQuestionsScreen';
 import { GenerationProgressScreen } from './components/GenerationProgressScreen';
 import { ImageReviewScreen } from './components/ImageReviewScreen';
 import { AnimationPromptScreen } from './components/AnimationPromptScreen';
@@ -152,6 +153,16 @@ export default function App() {
                   <ProtectedRoute>
                     <DraftGuard>
                       <DesignPreferencesScreen />
+                    </DraftGuard>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/editor/create/questions"
+                element={
+                  <ProtectedRoute>
+                    <DraftGuard>
+                      <DesignQuestionsScreen />
                     </DraftGuard>
                   </ProtectedRoute>
                 }

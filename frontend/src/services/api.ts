@@ -185,6 +185,39 @@ function getSceneTextColor(imageUrl: string, paletteText: string): string {
   return paletteText;
 }
 
+export interface ArtStyleOption {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface DesignQuestionsData {
+  art_styles: ArtStyleOption[];
+  feelings: string[];
+  personal_touch: {
+    question: string;
+    suggestions: string[];
+  };
+}
+
+export async function fetchDesignQuestions(
+  invitationType: string,
+  details: Invitation['details']
+): Promise<{ questions: DesignQuestionsData; fallback: boolean }> {
+  const res = await fetch(`${API_URL}/api/design-questions`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({
+      invitation_type: invitationType,
+      details: { ...details, referencePhotos: [] },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch design questions (${res.status})`);
+  }
+  return res.json();
+}
+
 /**
  * 1. createScenes
  */

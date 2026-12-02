@@ -55,6 +55,7 @@ export type ScreenRoute =
   | 'create-type'
   | 'step-1-details'
   | 'step-2-design'
+  | 'step-2b-questions'
   | 'generating'
   | 'step-3-review'
   | 'step-4-animation'
@@ -170,6 +171,12 @@ export interface Scene {
   maxVideoGenerations?: number;
 }
 
+export interface DesignAnswers {
+  artStyle?: string;
+  feeling?: string;
+  personalTouch?: string;
+}
+
 export interface Invitation {
   id: string;
   invitation_id?: string;
@@ -180,6 +187,7 @@ export interface Invitation {
   updatedAt: string;
   details: InvitationDetails;
   design: DesignPreferences;
+  designAnswers?: DesignAnswers;
   scenes: Scene[];
   exportedVideoUrl?: string;
 }

@@ -20,6 +20,7 @@ export function screenRouteToPath(screen: ScreenRoute, invitationId?: string | n
     case 'create-type':     return '/editor/create';
     case 'step-1-details':  return '/editor/create/details';
     case 'step-2-design':   return '/editor/create/design';
+    case 'step-2b-questions': return '/editor/create/questions';
     case 'generating':      return invitationId ? `/invitation/${invitationId}/generating` : '/editor/create';
     case 'step-3-review':   return invitationId ? `/invitation/${invitationId}/review`     : '/editor';
     case 'step-4-animation':return invitationId ? `/invitation/${invitationId}/animation`  : '/editor';
@@ -34,6 +35,7 @@ export function pathToScreenRoute(pathname: string): ScreenRoute {
   if (pathname === '/editor/create')                       return 'create-type';
   if (pathname === '/editor/create/details')               return 'step-1-details';
   if (pathname === '/editor/create/design')                return 'step-2-design';
+  if (pathname === '/editor/create/questions')             return 'step-2b-questions';
   if (/\/invitation\/[^/]+\/generating/.test(pathname))    return 'generating';
   if (/\/invitation\/[^/]+\/review/.test(pathname))        return 'step-3-review';
   if (/\/invitation\/[^/]+\/animation/.test(pathname))     return 'step-4-animation';

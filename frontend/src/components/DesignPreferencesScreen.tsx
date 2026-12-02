@@ -592,7 +592,7 @@ export const DesignPreferencesScreen: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => navigateTo(hasGeneratedImages ? 'step-3-review' : 'generating')}
+              onClick={() => navigateTo(hasGeneratedImages ? 'step-3-review' : 'step-2b-questions')}
               className="inline-flex items-center gap-2.5 px-7 py-3.5 text-sm font-medium text-white bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] rounded-xl shadow-sm transition-colors cursor-pointer"
             >
               {!hasGeneratedImages && <Sparkles className="w-4 h-4" />}

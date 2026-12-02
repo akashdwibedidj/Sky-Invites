@@ -547,6 +547,16 @@ def style_bible(state: dict) -> dict:
         else "NO PHOTOREALISM: illustrated or designed stationery artwork, not a photograph of a card or room."
     )
 
+    da = inv.get("design_answers") or {}
+    da_parts = []
+    if da.get("artStyle"):
+        da_parts.append(f"Art style: {da['artStyle']}")
+    if da.get("feeling"):
+        da_parts.append(f"Feeling/mood: {da['feeling']}")
+    if da.get("personalTouch"):
+        da_parts.append(f"Personal touch element: {da['personalTouch']}")
+    design_answers_note = "; ".join(da_parts) if da_parts else "None specified"
+
     prompt = STYLE_BIBLE.format(
         category_label=cat_rules.get("label", category.title()),
         resolved_art_medium=resolved["art_medium"],
@@ -555,6 +565,7 @@ def style_bible(state: dict) -> dict:
         resolved_textures=", ".join(resolved["textures"]),
         resolved_typography_space=resolved["typography_space"],
         user_vision=resolved["user_vision"],
+        design_answers_note=design_answers_note,
         photorealism_instruction=photorealism_instruction,
         invitation_json=json.dumps(inv, indent=2, default=str),
     )
@@ -597,6 +608,16 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
     ) or "champagne gold, ivory, soft slate"
     typography_note = bible.get("typography_space") or "Keep a clear, low-contrast central area for text overlay."
 
+    da = inv.get("design_answers") or {}
+    da_lines = []
+    if da.get("artStyle"):
+        da_lines.append(f"- Chosen Art Style (make this unmistakable in the artwork): {da['artStyle']}")
+    if da.get("feeling"):
+        da_lines.append(f"- Desired Feeling / Mood & Colors: {da['feeling']}")
+    if da.get("personalTouch"):
+        da_lines.append(f"- Personal Touch (include as a visible element where it fits): {da['personalTouch']}")
+    design_answers_block = ("\nUSER PREFERENCES:\n" + "\n".join(da_lines) + "\n") if da_lines else ""
+
     llm_prompt = BUILD_PROMPT.format(
         scene_number=idx + 1,
         num_scenes=_num_scenes(inv),
@@ -611,6 +632,7 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         scene_purpose=scene.get("scene_purpose") or f"Scene {idx + 1}",
         scene_composition_strategy=get_scene_composition_strategy(role),
         visual_direction=scene.get("visual_direction") or "stationery background artwork",
+        design_answers_block=design_answers_block,
         motion_elements=", ".join(motion),
         typography_space_note=typography_note,
     )
