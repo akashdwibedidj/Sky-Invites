@@ -127,6 +127,8 @@ def load_state(invitation_id: str) -> dict:
         }
         if inv.status is not None:
             state["status"] = inv.status
+        if inv.user_id is not None:
+            state["user_id"] = inv.user_id
         return state
 
 

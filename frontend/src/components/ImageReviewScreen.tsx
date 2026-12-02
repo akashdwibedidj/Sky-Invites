@@ -36,10 +36,15 @@ export const ImageReviewScreen: React.FC = () => {
     navigateTo,
   } = useInvitations();
 
+  const { refreshCredits } = useAuth();
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editInstruction, setEditInstruction] = useState('');
   const [isEditingImage, setIsEditingImage] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [insufficientCredits, setInsufficientCredits] = useState<{
+    needed?: number;
+    available?: number;
+  } | null>(null);
 
   if (!activeInvitation || activeInvitation.scenes.length === 0) {
     return (
@@ -69,12 +74,6 @@ export const ImageReviewScreen: React.FC = () => {
   const maxImageGenerations = activeScene.maxImageGenerations ?? 2;
   const regenLimitReached = imageGenerations >= maxImageGenerations;
   const isImageBusy = isRegenerating || isEditingImage || activeScene.imageStatus === 'generating';
-
-  const { refreshCredits } = useAuth();
-  const [insufficientCredits, setInsufficientCredits] = useState<{
-    needed?: number;
-    available?: number;
-  } | null>(null);
 
   const handleRegenerate = async () => {
     if (regenLimitReached || isImageBusy) return;
