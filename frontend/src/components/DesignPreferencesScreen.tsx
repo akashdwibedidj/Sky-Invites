@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlignCenter,
   AlignLeft,
@@ -11,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useInvitations } from '../context/InvitationContext';
+import { useAuth } from '../site/context/AuthContext';
 import {
   COLOR_PALETTES,
   FALLING_EFFECTS,
@@ -23,8 +25,12 @@ import {
 import { FallingEffect, TextPlacement } from '../types/invitation';
 import { FallingEffectsOverlay } from './FallingEffectsOverlay';
 
+const FREE_SCENE_LIMIT = 1;
+
 export const DesignPreferencesScreen: React.FC = () => {
   const { activeInvitation, updateActiveDesign, navigateTo } = useInvitations();
+  const { credits } = useAuth();
+  const [showFreeLimitNotice, setShowFreeLimitNotice] = useState(false);
 
   if (!activeInvitation) {
     return (
@@ -110,9 +116,14 @@ export const DesignPreferencesScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={hasGeneratedImages}
-                onClick={() =>
-                  updateActiveDesign({ sceneCount: Math.min(12, design.sceneCount + 1) })
-                }
+                onClick={() => {
+                  if (credits !== null && credits.image <= FREE_SCENE_LIMIT && design.sceneCount >= FREE_SCENE_LIMIT) {
+                    setShowFreeLimitNotice(true);
+                    return;
+                  }
+                  setShowFreeLimitNotice(false);
+                  updateActiveDesign({ sceneCount: Math.min(12, design.sceneCount + 1) });
+                }}
                 aria-label="Increase scene count"
                 className="w-9 h-9 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-700 hover:bg-stone-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
@@ -125,6 +136,17 @@ export const DesignPreferencesScreen: React.FC = () => {
               </p>
             )}
           </div>
+          {showFreeLimitNotice && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <span>You can create 1 scene for free. Buy credits to create more scenes.</span>
+              <Link
+                to="/pricing"
+                className="inline-flex items-center justify-center rounded-lg bg-[var(--color-peacock)] px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-95 whitespace-nowrap"
+              >
+                Buy Credits
+              </Link>
+            </div>
+          )}
 
           {/* Transition Between Pages */}
           <div>

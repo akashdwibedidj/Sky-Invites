@@ -826,7 +826,7 @@ export async function getSavedInvitation(invitationId: string): Promise<Invitati
       referencePhotos: [],
     },
     design: {
-      sceneCount: u.num_scenes || scenes.length || 2,
+      sceneCount: u.num_scenes || scenes.length || 1,
       transition: (u.transition_type
         ? u.transition_type.charAt(0).toUpperCase() + u.transition_type.slice(1).toLowerCase()
         : 'Dissolve') as PageTransition,

@@ -13,7 +13,7 @@ UNIT_PRICES_PAISE: dict[str, int] = {
 
 # ── Free Tier ─────────────────────────────────────────────────────────────────
 FREE_TIER_CREDITS: dict[str, int] = {
-    "image": 2,
+    "image": 1,
     "video": 0,
 }
 

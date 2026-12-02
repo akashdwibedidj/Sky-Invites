@@ -756,7 +756,7 @@ export function createEmptyInvitationDraft(type: InvitationType): Invitation {
       referencePhotos: [],
     },
     design: {
-      sceneCount: 4,
+      sceneCount: 1,
       transition: 'Fade',
       fallingEffects: ['Flower petals'],
       fallingEffectIntensity: 50,
