@@ -3,6 +3,24 @@ import { ArrowLeft, ArrowRight, Loader2, Palette, Sparkles, SkipForward } from '
 import { useInvitations } from '../context/InvitationContext';
 import { fetchDesignQuestions, type DesignQuestionsData } from '../services/api';
 
+const DEFAULT_DESIGN_QUESTIONS: DesignQuestionsData = {
+  art_styles: [
+    { id: 'mughal-art', name: 'Mughal Art', description: 'Ornate arches, miniature brushwork, and royal gold accents.' },
+    { id: 'floral', name: 'Floral', description: 'Lush botanical blooms, soft petals, and garden romance.' },
+    { id: 'watercolor', name: 'Watercolor', description: 'Soft hand-painted washes with dreamy organic edges.' },
+    { id: 'traditional', name: 'Traditional', description: 'Classic heritage motifs, rich borders, and timeless elegance.' },
+    { id: 'god-related', name: 'God Related (Devotional)', description: 'Sacred blessings, temple bells, diyas, and auspicious symbols.' },
+    { id: '3d', name: '3D', description: 'Sculpted depth, soft studio lighting, and tactile dimensional forms.' },
+    { id: 'caricature', name: 'Caricature', description: 'Playful illustrated charm with lighthearted storytelling.' },
+    { id: 'futuristic', name: 'Futuristic', description: 'Sleek metallic lines, glowing accents, and modern geometry.' },
+  ],
+  feelings: ['Happy', 'Romantic', 'Royal', 'Peaceful', 'Nature', 'Funny'],
+  personal_touch: {
+    question: 'Is there a special symbol, flower, or place you would love to see in the artwork?',
+    suggestions: ['Marigold & jasmine', 'Peacock feathers', 'Starry night sky', 'City skyline'],
+  },
+};
+
 const PLACEHOLDER_GRADIENTS = [
   'from-amber-200 via-rose-100 to-amber-100',
   'from-emerald-200 via-teal-100 to-cyan-100',
@@ -53,11 +71,18 @@ export const DesignQuestionsScreen: React.FC = () => {
     fetchDesignQuestions(activeInvitation.type, activeInvitation.details)
       .then((res) => {
         if (!cancelled) {
-          setQuestions(res.questions);
+          const q = res?.questions;
+          if (q?.art_styles?.length && q?.feelings?.length && q?.personal_touch?.question) {
+            setQuestions(q);
+          } else {
+            setQuestions(DEFAULT_DESIGN_QUESTIONS);
+          }
         }
       })
       .catch(() => {
-        // Fallback is handled on backend; if network fails completely, allow skipping.
+        if (!cancelled) {
+          setQuestions(DEFAULT_DESIGN_QUESTIONS);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -85,17 +110,18 @@ export const DesignQuestionsScreen: React.FC = () => {
     const finalFeeling = customFeeling.trim() || feeling.trim() || undefined;
     const finalPersonal = personalTouch.trim() || undefined;
 
-    updateActiveInvitation({
+    updateActiveInvitation((inv) => ({
+      ...inv,
       designAnswers:
         finalStyle || finalFeeling || finalPersonal
           ? { artStyle: finalStyle, feeling: finalFeeling, personalTouch: finalPersonal }
           : undefined,
-    });
+    }));
     navigateTo('generating');
   };
 
   const handleSkipAll = () => {
-    updateActiveInvitation({ designAnswers: undefined });
+    updateActiveInvitation((inv) => ({ ...inv, designAnswers: undefined }));
     navigateTo('generating');
   };
 

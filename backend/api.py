@@ -889,38 +889,38 @@ def design_questions_endpoint(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Generate tailored 3-question options using TEXT_LLM_MODEL. Never deducts credits."""
-    from config import TEXT_LLM_MODEL, OPENAI_TEXT_TIMEOUT_SECONDS
-    from graph1.nodes import openai_client, _parse_json
-
-    prompt = (
-        "You are helping a user choose the visual direction for an invitation.\n"
-        f"Invitation type: {req.invitation_type}\n"
-        f"Details: {json.dumps(req.details, ensure_ascii=False)}\n\n"
-        "Return ONLY valid JSON (no markdown) with this exact structure:\n"
-        "{\n"
-        '  "art_styles": [\n'
-        '    {"id": "kebab-case-id", "name": "Style Name", "description": "One short line."}\n'
-        "  ],\n"
-        '  "feelings": ["Happy", "Romantic", ...],\n'
-        '  "personal_touch": {\n'
-        '    "question": "One specific personal question for this invitation?",\n'
-        '    "suggestions": ["Option 1", "Option 2", "Option 3", "Option 4"]\n'
-        "  }\n"
-        "}\n\n"
-        "Rules:\n"
-        "- art_styles: pick 6 to 8 styles that suit this invitation type and details from: "
-        "mughal-art (Mughal Art), floral (Floral), futuristic (Futuristic), caricature (Caricature), "
-        "god-related (God Related (Devotional)), traditional (Traditional), watercolor (Watercolor), "
-        "animals (Animals), birds (Birds), 3d (3D), botanical-line-art (Botanical Line Art), "
-        "art-deco (Art Deco).\n"
-        "- For example, include god-related for wedding or baby shower if fitting, not for corporate.\n"
-        "- feelings: 4 to 6 single-word or two-word mood options suited to this invitation.\n"
-        "- personal_touch: ONE warm, specific question (e.g. favorite flower, pet, city, shared hobby, special symbol) "
-        "with 3 to 4 short tappable suggestions.\n"
-        "- English only."
-    )
     try:
-        resp = openai_client.responses.create(
+        from config import TEXT_LLM_MODEL, OPENAI_TEXT_TIMEOUT_SECONDS
+        from graph1.nodes import _client, _parse_json
+
+        prompt = (
+            "You are helping a user choose the visual direction for an invitation.\n"
+            f"Invitation type: {req.invitation_type}\n"
+            f"Details: {json.dumps(req.details, ensure_ascii=False)}\n\n"
+            "Return ONLY valid JSON (no markdown) with this exact structure:\n"
+            "{\n"
+            '  "art_styles": [\n'
+            '    {"id": "kebab-case-id", "name": "Style Name", "description": "One short line."}\n'
+            "  ],\n"
+            '  "feelings": ["Happy", "Romantic", ...],\n'
+            '  "personal_touch": {\n'
+            '    "question": "One specific personal question for this invitation?",\n'
+            '    "suggestions": ["Option 1", "Option 2", "Option 3", "Option 4"]\n'
+            "  }\n"
+            "}\n\n"
+            "Rules:\n"
+            "- art_styles: pick 6 to 8 styles that suit this invitation type and details from: "
+            "mughal-art (Mughal Art), floral (Floral), futuristic (Futuristic), caricature (Caricature), "
+            "god-related (God Related (Devotional)), traditional (Traditional), watercolor (Watercolor), "
+            "animals (Animals), birds (Birds), 3d (3D), botanical-line-art (Botanical Line Art), "
+            "art-deco (Art Deco).\n"
+            "- For example, include god-related for wedding or baby shower if fitting, not for corporate.\n"
+            "- feelings: 4 to 6 single-word or two-word mood options suited to this invitation.\n"
+            "- personal_touch: ONE warm, specific question (e.g. favorite flower, pet, city, shared hobby, special symbol) "
+            "with 3 to 4 short tappable suggestions.\n"
+            "- English only."
+        )
+        resp = _client.responses.create(
             model=TEXT_LLM_MODEL,
             input=[{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
             timeout=OPENAI_TEXT_TIMEOUT_SECONDS,
@@ -930,7 +930,11 @@ def design_questions_endpoint(
         if validated:
             return {"questions": validated, "fallback": False}
     except Exception as exc:
-        logger.warning("design-questions LLM call failed, using fallback: %s", exc)
+        logger.warning(
+            "design-questions LLM call failed, using fallback (%s): %s",
+            type(exc).__name__,
+            exc,
+        )
 
     return {"questions": _DEFAULT_DESIGN_QUESTIONS, "fallback": True}
 
