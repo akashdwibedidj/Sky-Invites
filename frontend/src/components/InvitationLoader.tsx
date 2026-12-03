@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { useInvitations } from '../context/InvitationContext';
-import { getSavedInvitation } from '../services/api';
+import { authHeaders, getSavedInvitation } from '../services/api';
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
 
@@ -64,7 +64,9 @@ export const InvitationLoader: React.FC = () => {
     async function load() {
       try {
         // First check the backend status (lightweight)
-        const statusRes = await fetch(`${API_URL}/api/invitations/${id}/status`);
+        const statusRes = await fetch(`${API_URL}/api/invitations/${id}/status`, {
+          headers: authHeaders(),
+        });
         if (!statusRes.ok) {
           if (statusRes.status === 404) { setLoadState('not-found'); return; }
           throw new Error(`HTTP ${statusRes.status}`);
@@ -81,7 +83,9 @@ export const InvitationLoader: React.FC = () => {
             await new Promise<void>((r) => setTimeout(r, 2500));
             if (cancelled) break;
             try {
-              const sr = await fetch(`${API_URL}/api/invitations/${id}/status`);
+              const sr = await fetch(`${API_URL}/api/invitations/${id}/status`, {
+                headers: authHeaders(),
+              });
               if (sr.ok) {
                 const sd = await sr.json();
                 if (sd.status === 'done' || sd.status === 'stage1_done' || sd.status === 'failed') {

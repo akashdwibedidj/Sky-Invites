@@ -50,7 +50,7 @@ async function throwApiError(res: Response, fallbackMessage: string): Promise<ne
 }
 
 /** Build fetch headers with auth token. */
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const token = getAuthToken();
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;

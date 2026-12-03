@@ -312,6 +312,7 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         createDraftFromType,
         updateActiveDetails,
         updateActiveDesign,
+        updateActiveInvitation,
         setActiveScenes,
         setInvitationId,
         updateScene,
