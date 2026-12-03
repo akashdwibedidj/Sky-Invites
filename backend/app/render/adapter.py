@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from .media import probe, run_ffmpeg
 from .schema import Canvas, Project, Scene, TextLayer, Transition, InAnimation
+from .text_layer import measure_layer_height
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,13 @@ TRANSITION_MAP: dict[str, Transition] = {
     "None": "none",
 }
 
-# Preview width (~300px) scaling factor to 1080 canvas
+# Preview width (~327px) scaling factor to 1080 canvas
 SCALE_FACTOR = 3.3
+# Shared usable text width (matches PhoneFrame.tsx px-[7%]: 100% - 14% = 86%)
+TEXT_MAX_WIDTH = 0.86
+SAFE_TOP = 0.07
+SAFE_BOTTOM = 0.93
+LINE_GAP_PX = 6.0 * SCALE_FACTOR  # matches Tailwind gap-1.5 (6px) in PhoneFrame.tsx
 
 
 def map_text_animation(frontend_anim: Optional[str]) -> InAnimation:
@@ -131,7 +137,8 @@ def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
     anim_preset = map_text_animation(text_layer_cfg.get("animation"))
     seq_delay_ms = float(text_layer_cfg.get("sequentialDelayMs") or 250)
 
-    lines_data: list[tuple[str, str, str, bool, int, float, str]] = []
+    # (text, font, color, bold, px_size, start_time, role, line_spacing, letter_spacing, uppercase)
+    lines_data: list[tuple[str, str, str, bool, int, float, str, float, float, bool]] = []
     for l_idx, line in enumerate(raw_lines):
         text = str(line.get("text") or "").strip()
         if not text:
@@ -143,20 +150,53 @@ def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
 
         if role == "kicker":
             font = body_font
-            scale = 0.72
+            scale = 0.44
+            min_preview_px = 8
             bold = False
-        elif role == "title":
+            line_spacing = 1.2
+            letter_spacing = 0.16
+            uppercase = True
+        elif role in ("heading", "title"):
             font = heading_font
-            scale = 1.45
+            scale = 1.18
+            min_preview_px = 13
             bold = True
+            line_spacing = 1.16
+            letter_spacing = 0.0
+            uppercase = False
+        elif role == "subheading" or is_highlighted:
+            font = body_font
+            scale = 0.78
+            min_preview_px = 11
+            bold = True
+            line_spacing = 1.32
+            letter_spacing = 0.0
+            uppercase = False
+        elif role == "footer":
+            font = body_font
+            scale = 0.48
+            min_preview_px = 8
+            bold = False
+            line_spacing = 1.2
+            letter_spacing = 0.06
+            uppercase = False
         else:
             font = body_font
-            scale = 0.88
+            scale = 0.56
+            min_preview_px = 9
             bold = False
+            line_spacing = 1.4
+            letter_spacing = 0.0
+            uppercase = False
 
-        px_size = int(round((float(custom_size) if custom_size else base_font_size * scale) * 2.77))
+        preview_px = float(custom_size) if custom_size else max(min_preview_px, round(base_font_size * scale))
+        px_size = int(round(max(min_preview_px, preview_px) * SCALE_FACTOR))
         px_size = max(24, min(220, px_size))
-        lines_data.append((text, font, line_color, bold, px_size, l_idx * (seq_delay_ms / 1000.0), role))
+        lines_data.append((
+            text, font, line_color, bold, px_size,
+            l_idx * (seq_delay_ms / 1000.0), role,
+            line_spacing, letter_spacing, uppercase,
+        ))
 
     layers: list[TextLayer] = []
     if not lines_data:
@@ -170,41 +210,50 @@ def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
         y_center_base = 0.50
 
     y_center_pct = max(0.10, min(0.90, y_center_base + (y_offset_pct / 100.0)))
-    x_pos_pct = max(0.08, min(0.92, 0.50 + (x_offset_pct / 100.0)))
+    x_pos_pct = max(0.07, min(0.93, 0.50 + (x_offset_pct / 100.0)))
 
-    total_height_pct = sum((px / 1920.0) * 1.45 for _, _, _, _, px, _, _ in lines_data)
-    current_y_pct = y_center_pct - (total_height_pct / 2.0)
-
-    for l_idx, (text, font, l_color, bold, px_size, start_time, role) in enumerate(lines_data):
-        line_h_pct = (px_size / 1920.0) * 1.45
-        line_center_y = current_y_pct + (line_h_pct / 2.0)
-        current_y_pct += line_h_pct
-
-        layers.append(
-            TextLayer(
-                id=f"{scene_id}_l{l_idx}",
-                text=text,
-                font=font,
-                size=px_size,
-                color=l_color,
-                bold=bold,
-                align=alignment,  # type: ignore
-                x=x_pos_pct,
-                y=max(0.08, min(0.92, line_center_y)),
-                max_width=0.84,
-                bg_color="#FFFFFF" if role == "title" and l_color.upper() in ("#292524", "#000000") else None,
-                bg_opacity=0.0,
-                stroke_width=0,
-                stroke_color="#000000",
-                shadow=True,
-                start=start_time,
-                end=None,
-                anim_in=anim_preset,
-                anim_in_duration=0.6,
-                anim_out="fade",
-                anim_out_duration=0.5,
-            )
+    ref_canvas = Canvas(width=1080, height=1920)
+    draft_layers: list[tuple[TextLayer, float]] = []
+    for l_idx, (text, font, l_color, bold, px_size, start_time, role, line_spacing, letter_spacing, uppercase) in enumerate(lines_data):
+        layer = TextLayer(
+            id=f"{scene_id}_l{l_idx}",
+            text=text,
+            font=font,
+            size=px_size,
+            color=l_color,
+            bold=bold,
+            align=alignment,  # type: ignore
+            x=x_pos_pct,
+            y=0.5,
+            max_width=TEXT_MAX_WIDTH,
+            line_spacing=line_spacing,
+            letter_spacing=letter_spacing,
+            uppercase=uppercase,
+            stroke_width=0,
+            stroke_color="#000000",
+            shadow=True,
+            start=start_time,
+            end=None,
+            anim_in=anim_preset,
+            anim_in_duration=0.6,
+            anim_out="fade",
+            anim_out_duration=0.5,
         )
+        h_pct = measure_layer_height(layer, ref_canvas) / float(ref_canvas.height)
+        draft_layers.append((layer, h_pct))
+
+    gap_pct = LINE_GAP_PX / float(ref_canvas.height)
+    total_height_pct = sum(h for _, h in draft_layers) + gap_pct * max(0, len(draft_layers) - 1)
+    top_y_pct = y_center_pct - (total_height_pct / 2.0)
+    if top_y_pct + total_height_pct > SAFE_BOTTOM:
+        top_y_pct = SAFE_BOTTOM - total_height_pct
+    top_y_pct = max(SAFE_TOP, top_y_pct)
+
+    current_y_pct = top_y_pct
+    for layer, h_pct in draft_layers:
+        line_center_y = current_y_pct + (h_pct / 2.0)
+        current_y_pct += h_pct + gap_pct
+        layers.append(layer.model_copy(update={"y": max(SAFE_TOP, min(SAFE_BOTTOM, line_center_y))}))
     return layers
 
 

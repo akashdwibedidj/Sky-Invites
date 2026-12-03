@@ -40,11 +40,19 @@ def _font(path: str, px: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return font
 
 
-def _break_long(token: str, font: ImageFont.FreeTypeFont, max_px: float) -> list[str]:
+def _text_width(text: str, font: ImageFont.FreeTypeFont, tracking_px: float = 0.0) -> float:
+    if not text:
+        return 0.0
+    if tracking_px <= 0.0 or len(text) <= 1:
+        return font.getlength(text)
+    return sum(font.getlength(ch) for ch in text) + tracking_px * (len(text) - 1)
+
+
+def _break_long(token: str, font: ImageFont.FreeTypeFont, max_px: float, tracking_px: float = 0.0) -> list[str]:
     """Break a single over-wide token (e.g. text with no spaces) by characters."""
     out, cur = [], ""
     for ch in token:
-        if cur and font.getlength(cur + ch) > max_px:
+        if cur and _text_width(cur + ch, font, tracking_px) > max_px:
             out.append(cur)
             cur = ch
         else:
@@ -54,7 +62,7 @@ def _break_long(token: str, font: ImageFont.FreeTypeFont, max_px: float) -> list
     return out
 
 
-def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_px: float) -> list[str]:
+def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_px: float, tracking_px: float = 0.0) -> list[str]:
     lines: list[str] = []
     for para in text.split("\n"):
         if not para.strip():
@@ -63,13 +71,13 @@ def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_px: float) -> list[st
         cur = ""
         for word in para.split(" "):
             trial = word if not cur else f"{cur} {word}"
-            if font.getlength(trial) <= max_px:
+            if _text_width(trial, font, tracking_px) <= max_px:
                 cur = trial
                 continue
             if cur:
                 lines.append(cur)
-            if font.getlength(word) > max_px:
-                parts = _break_long(word, font, max_px)
+            if _text_width(word, font, tracking_px) > max_px:
+                parts = _break_long(word, font, max_px, tracking_px)
                 lines.extend(parts[:-1])
                 cur = parts[-1]
             else:
@@ -82,10 +90,24 @@ def _cache_key(layer: TextLayer, canvas: Canvas, font_path: str) -> str:
     payload = {
         "text": layer.text, "font": font_path, "bold": layer.bold, "size": layer.size,
         "color": layer.color, "align": layer.align, "max_width": layer.max_width,
-        "line_spacing": layer.line_spacing, "stroke": [layer.stroke_width, layer.stroke_color],
-        "shadow": layer.shadow, "canvas_w": canvas.width, "v": 1,
+        "line_spacing": layer.line_spacing, "letter_spacing": layer.letter_spacing,
+        "uppercase": layer.uppercase, "stroke": [layer.stroke_width, layer.stroke_color],
+        "shadow": layer.shadow, "canvas_w": canvas.width, "v": 2,
     }
     return hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def measure_layer_height(layer: TextLayer, canvas: Canvas) -> int:
+    """Return the wrapped text block height in pixels on `canvas`."""
+    font_path = resolve_font(layer.font, layer.bold)
+    px = max(6, round(layer.size * canvas.width / 1080))
+    font = _font(font_path, px, layer.bold)
+    tracking_px = px * layer.letter_spacing
+    text = layer.text.upper() if layer.uppercase else layer.text
+    lines = wrap_text(text, font, layer.max_width * canvas.width, tracking_px)
+    line_h = round(px * layer.line_spacing)
+    ascent, descent = font.getmetrics()
+    return line_h * (len(lines) - 1) + ascent + descent
 
 
 def render_layer(layer: TextLayer, canvas: Canvas, out_dir: Path) -> RenderedLayer:
@@ -103,13 +125,35 @@ def render_layer(layer: TextLayer, canvas: Canvas, out_dir: Path) -> RenderedLay
     return RenderedLayer(png, round(cx - w / 2), round(cy - h / 2), w, h)
 
 
+def _draw_line(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    y: float,
+    line: str,
+    font: ImageFont.FreeTypeFont,
+    tracking_px: float,
+    fill: Any,
+    stroke: int,
+    stroke_fill: Any = None,
+) -> None:
+    if tracking_px <= 0.0 or len(line) <= 1:
+        draw.text((x, y), line, font=font, fill=fill, stroke_width=stroke, stroke_fill=stroke_fill, anchor="la")
+        return
+    cx = x
+    for ch in line:
+        draw.text((cx, y), ch, font=font, fill=fill, stroke_width=stroke, stroke_fill=stroke_fill, anchor="la")
+        cx += font.getlength(ch) + tracking_px
+
+
 def _draw(layer: TextLayer, canvas: Canvas, font_path: str, png: Path) -> tuple[int, int]:
     px = max(6, round(layer.size * canvas.width / 1080))
     font = _font(font_path, px, layer.bold)
     stroke = round(layer.stroke_width * canvas.width / 1080)
+    tracking_px = px * layer.letter_spacing
+    text = layer.text.upper() if layer.uppercase else layer.text
 
-    lines = wrap_text(layer.text, font, layer.max_width * canvas.width)
-    widths = [font.getlength(l) for l in lines]
+    lines = wrap_text(text, font, layer.max_width * canvas.width, tracking_px)
+    widths = [_text_width(l, font, tracking_px) for l in lines]
     line_h = round(px * layer.line_spacing)
     ascent, descent = font.getmetrics()
     block_w = math.ceil(max(widths + [1]))
@@ -132,16 +176,14 @@ def _draw(layer: TextLayer, canvas: Canvas, font_path: str, png: Path) -> tuple[
     text_img = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(text_img)
     for i, line in enumerate(lines):
-        d.text((x_for(widths[i]), pad + i * line_h), line, font=font, fill=fill,
-               stroke_width=stroke, stroke_fill=stroke_fill, anchor="la")
+        _draw_line(d, x_for(widths[i]), pad + i * line_h, line, font, tracking_px, fill, stroke, stroke_fill)
 
     result = text_img
     if layer.shadow:
         mask = Image.new("L", size, 0)
         md = ImageDraw.Draw(mask)
         for i, line in enumerate(lines):
-            md.text((x_for(widths[i]), pad + i * line_h), line, font=font, fill=255,
-                    stroke_width=stroke, anchor="la")
+            _draw_line(md, x_for(widths[i]), pad + i * line_h, line, font, tracking_px, 255, stroke)
         mask = mask.filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * 0.6))
         shadow = Image.new("RGBA", size, (0, 0, 0, 255))
         shadow.putalpha(mask)

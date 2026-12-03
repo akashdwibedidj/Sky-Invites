@@ -37,8 +37,10 @@ class TextLayer(BaseModel):
     x: float = Field(0.5, ge=-0.5, le=1.5)
     y: float = Field(0.5, ge=-0.5, le=1.5)
     # Text wraps to this fraction of the canvas width.
-    max_width: float = Field(0.8, gt=0.05, le=1.0)
+    max_width: float = Field(0.86, gt=0.05, le=1.0)
     line_spacing: float = Field(1.2, ge=0.6, le=3.0)
+    letter_spacing: float = Field(0.0, ge=0.0, le=1.0)
+    uppercase: bool = False
     stroke_width: int = Field(0, ge=0, le=40)
     stroke_color: str = "#000000"
     shadow: bool = True

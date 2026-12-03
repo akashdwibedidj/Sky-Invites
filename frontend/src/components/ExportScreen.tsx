@@ -75,6 +75,7 @@ export const ExportScreen: React.FC = () => {
       setExportedMeta({ fileName: result.fileName, sizeMb: result.sizeMb, url: result.url });
       updateActiveStatus('Ready', result.url);
     } catch (err) {
+      console.error('Video export failed:', err);
       const reason = err instanceof Error ? err.message : String(err);
       setExportError(`Video export failed: ${reason}. Please try again`);
     } finally {

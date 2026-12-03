@@ -420,9 +420,10 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
         compact={compact}
       />
 
-      {/* Layer 3: Independent Editable Text Overlay Layer */}
+      {/* Layer 3: Independent Editable Text Overlay Layer (7% safe margin = 86% usable width, matches adapter.py TEXT_MAX_WIDTH=0.86) */}
       <div
-        className={`absolute inset-0 z-30 flex flex-col ${placementClass} px-[7%] py-[7%] pointer-events-none overflow-hidden`}
+        style={{ padding: '7%' }}
+        className={`absolute inset-0 z-30 flex flex-col ${placementClass} pointer-events-none overflow-hidden`}
       >
         <div
           onPointerDown={handlePointerDown}
@@ -434,7 +435,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
           }}
           className={`flex flex-col ${alignClass} gap-1.5 w-full max-w-full transition-shadow ${
             draggableText
-              ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl p-2 border ${
+              ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl py-2 border ${
                   isDragging
                     ? 'border-[#B88B58] bg-white/45 backdrop-blur-[2px] shadow-md'
                     : 'border-dashed border-[#B88B58]/55 hover:border-[#B88B58] hover:bg-white/25'
