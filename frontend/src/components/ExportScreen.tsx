@@ -23,6 +23,7 @@ export const ExportScreen: React.FC = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportStage, setExportStage] = useState('');
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exportedMeta, setExportedMeta] = useState<{
     fileName: string;
     sizeMb: string;
@@ -64,6 +65,7 @@ export const ExportScreen: React.FC = () => {
   const handleExport = async () => {
     setIsExporting(true);
     setExportProgress(0);
+    setExportError(null);
     setExportedMeta(null);
     try {
       const result = await exportVideo(activeInvitation, (pct, label) => {
@@ -72,6 +74,9 @@ export const ExportScreen: React.FC = () => {
       });
       setExportedMeta({ fileName: result.fileName, sizeMb: result.sizeMb, url: result.url });
       updateActiveStatus('Ready', result.url);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      setExportError(`Video export failed: ${reason}. Please try again`);
     } finally {
       setIsExporting(false);
     }
@@ -190,6 +195,14 @@ export const ExportScreen: React.FC = () => {
             {/* Export Trigger / Progress */}
             {!exportedMeta && !isExporting && (
               <div className="space-y-4">
+                {exportError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800"
+                  >
+                    {exportError}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={handleExport}

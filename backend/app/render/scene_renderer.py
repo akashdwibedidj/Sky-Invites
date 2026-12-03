@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from .text_layer import RenderedLayer, render_layer
 
 RENDER_VERSION = "1"
 SLIDE_DISTANCE = 0.04  # fraction of canvas height
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -133,11 +136,18 @@ def render_scene(scene: Scene, canvas: Canvas, work_dir: Path, mute_audio: bool 
         fc.append(f"[{audio_idx}:a]atrim=duration={dur:.3f},asetpts=PTS-STARTPTS[a]")
 
     tmp = out.with_suffix(".part.mp4")
-    run_ffmpeg([
-        *args, "-filter_complex", ";".join(fc),
-        "-map", f"[{last}]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-r", str(fps),
-        "-c:a", "aac", "-b:a", "192k", "-t", f"{dur:.3f}", "-movflags", "+faststart", str(tmp),
-    ])
+    logger.info("Building scene clip %s with %d text layer(s)", scene.id, len(rendered))
+    try:
+        run_ffmpeg([
+            *args, "-filter_complex", ";".join(fc),
+            "-filter_complex_threads", "1",
+            "-threads", "1",
+            "-map", f"[{last}]", "-map", "[a]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-r", str(fps),
+            "-c:a", "aac", "-b:a", "192k", "-t", f"{dur:.3f}", "-movflags", "+faststart", str(tmp),
+        ])
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     tmp.replace(out)
     return SceneResult(out, cached=False)

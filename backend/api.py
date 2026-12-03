@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -674,6 +675,9 @@ def run_generate_video_task(invitation_id: str, scene_index: int) -> None:
         release_video_generation(invitation_id, scene_index)
 
 
+_video_render_lock = threading.Lock()
+
+
 def run_export_video_task(
     invitation_id: str,
     scenes: list[dict[str, Any]],
@@ -740,12 +744,27 @@ def run_export_video_task(
                 "sizeMb": None,
             })
 
-        render_result = render_project(
-            project=project,
-            work_dir=work_dir,
-            output=final_output,
-            progress=on_progress,
-        )
+        if not _video_render_lock.acquire(blocking=False):
+            write_status({
+                "status": "queued",
+                "progress": 5,
+                "stage": "Waiting in line — another video export is currently rendering...",
+                "error": None,
+                "url": None,
+                "fileName": None,
+                "sizeMb": None,
+            })
+            _video_render_lock.acquire()
+
+        try:
+            render_result = render_project(
+                project=project,
+                work_dir=work_dir,
+                output=final_output,
+                progress=on_progress,
+            )
+        finally:
+            _video_render_lock.release()
 
         size_mb = f"{final_output.stat().st_size / (1024 * 1024):.1f} MB"
         slug = re.sub(r"[^a-z0-9]+", "-", (title or invitation_id).lower()).strip("-")

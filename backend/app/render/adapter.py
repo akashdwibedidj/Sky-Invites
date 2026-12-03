@@ -94,17 +94,22 @@ def ensure_video_clip(
     out_clip = still_dir / f"scene_{scene_idx}_still.mp4"
 
     logger.info(f"Generating {duration:.1f}s video clip from still image {img_path}")
-    run_ffmpeg([
-        "-loop", "1",
-        "-i", str(img_path),
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "18",
-        "-pix_fmt", "yuv420p",
-        "-t", f"{duration:.3f}",
-        str(out_clip),
-    ])
+    try:
+        run_ffmpeg([
+            "-loop", "1",
+            "-i", str(img_path),
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30",
+            "-threads", "1",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-crf", "18",
+            "-pix_fmt", "yuv420p",
+            "-t", f"{duration:.3f}",
+            str(out_clip),
+        ])
+    except Exception:
+        out_clip.unlink(missing_ok=True)
+        raise
 
     return out_clip
 
