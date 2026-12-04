@@ -321,7 +321,7 @@ def build_text_layer(
     font_size = int(max(14, min(32, lp.get("fontSize", 22))))
     color = str(lp.get("color") or "#FAF6EE")
 
-    return {
+    legacy = {
         "lines": lines,
         "headingFont": inv_input.get("heading_font") or inv_input.get("headingFont") or "Playfair Display",
         "bodyFont": inv_input.get("body_font") or inv_input.get("bodyFont") or "Cormorant Garamond",
@@ -334,6 +334,8 @@ def build_text_layer(
         "animation": inv_input.get("text_animation") or inv_input.get("textAnimation") or "Slide-up",
         "sequentialDelayMs": 250,
     }
+    from app.render.text_migrate import migrate_text_layer
+    return migrate_text_layer(legacy)
 
 
 # ── Layout in code (replaces the vision-model call) ───────────────────────────
@@ -761,11 +763,17 @@ def regenerate_image(invitation_id: str, scene_index: int, edited_prompt: str | 
     _retry(lambda: _generate_one_image(edited_prompt, out))
     scene["image_path"], scene["image_error"] = rel(out), None
 
-    try:
-        lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_index)
-        scene["text_layer"] = build_text_layer(scene, inv, _pick_layout(out, lines))
-    except Exception as exc:
-        logger.warning("Layout refresh failed for scene %s: %s", scene_index, exc)
+    # Keep existing text_layer (migrate if old format); only build if missing.
+    from app.render.text_migrate import migrate_text_layer
+    existing_tl = scene.get("text_layer")
+    if existing_tl:
+        scene["text_layer"] = migrate_text_layer(existing_tl)
+    else:
+        try:
+            lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_index)
+            scene["text_layer"] = build_text_layer(scene, inv, _pick_layout(out, lines))
+        except Exception as exc:
+            logger.warning("Layout refresh failed for scene %s: %s", scene_index, exc)
 
     st["scenes"] = [scene if s["scene_index"] == scene_index else s for s in st["scenes"]]
     save_state(invitation_id, st)

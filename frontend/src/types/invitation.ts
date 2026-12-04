@@ -123,7 +123,39 @@ export interface TextLine {
   isHighlighted?: boolean; // optional highlight override (e.g. date vs event)
 }
 
+export interface TextSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  fontSize?: number; // % of frame width
+  color?: string;
+}
+
+export interface TextParagraph {
+  spans: TextSpan[];
+}
+
+export interface TextElement {
+  id: string;
+  role: 'kicker' | 'heading' | 'subheading' | 'detail' | 'footer';
+  x: number; // centre of box, % of 1080x1920 frame (7..93)
+  y: number; // centre of box, % of 1080x1920 frame (7..93)
+  width: number; // % of frame width
+  alignment: TextAlignment;
+  lineSpacing: number;
+  letterSpacing: number;
+  uppercase: boolean;
+  fontFamily: string;
+  fontSize: number; // % of frame width
+  weight: number;
+  color: string;
+  isHighlighted: boolean;
+  paragraphs: TextParagraph[];
+}
+
 export interface TextLayer {
+  schemaVersion?: number;
+  elements?: TextElement[];
   lines: TextLine[];
   headingFont: string;
   bodyFont: string;

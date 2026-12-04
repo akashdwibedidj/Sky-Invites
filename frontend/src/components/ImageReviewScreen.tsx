@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useInvitations } from '../context/InvitationContext';
 import { GOOGLE_FONT_OPTIONS } from '../data/mockInvitations';
-import { ApiError, downloadInvitationPdf, editImageWithInstruction, patchScene, regenerateImage } from '../services/api';
+import { ApiError, downloadInvitationPdf, editImageWithInstruction, patchScene, regenerateImage, resetSceneText } from '../services/api';
 import { useAuth } from '../site/context/AuthContext';
 import { InsufficientCreditsBanner } from './InsufficientCreditsBanner';
 import { TextAlignment, TextLayer, TextLine, TextPlacement } from '../types/invitation';
@@ -33,6 +33,7 @@ export const ImageReviewScreen: React.FC = () => {
     setSelectedSceneId,
     updateScene,
     updateSceneTextLayer,
+    saveStatus,
     setActiveScenes,
     navigateTo,
   } = useInvitations();
@@ -133,26 +134,58 @@ export const ImageReviewScreen: React.FC = () => {
     updateSceneTextLayer(activeScene.id, (layer) => ({
       ...layer,
       lines: layer.lines.map((l) => (l.id === lineId ? { ...l, text } : l)),
+      elements: layer.elements?.map((el) =>
+        el.id === lineId
+          ? { ...el, paragraphs: [{ spans: [{ ...(el.paragraphs[0]?.spans[0] || {}), text }] }] }
+          : el
+      ),
     }));
   };
 
   const handleAddLine = () => {
+    const newId = `line-${Date.now()}`;
     const newLine: TextLine = {
-      id: `line-${Date.now()}`,
+      id: newId,
       role: 'detail',
       text: 'New detail line',
     };
-    updateAndPatchTextLayer((layer) => ({
-      ...layer,
-      lines: [...layer.lines, newLine],
-    }));
+    updateAndPatchTextLayer((layer) => {
+      const lastEl = layer.elements?.[layer.elements.length - 1];
+      const newEl = lastEl
+        ? {
+            ...lastEl,
+            id: newId,
+            role: 'detail' as const,
+            y: Math.min(93, lastEl.y + 6),
+            paragraphs: [{ spans: [{ text: 'New detail line' }] }],
+          }
+        : undefined;
+      return {
+        ...layer,
+        lines: [...layer.lines, newLine],
+        elements: layer.elements && newEl ? [...layer.elements, newEl] : layer.elements,
+      };
+    });
   };
 
   const handleDeleteLine = (lineId: string) => {
     updateAndPatchTextLayer((layer) => ({
       ...layer,
       lines: layer.lines.filter((l) => l.id !== lineId),
+      elements: layer.elements?.filter((el) => el.id !== lineId),
     }));
+  };
+
+  const handleResetText = async () => {
+    if (!window.confirm('Reset this scene’s text back to the AI-generated default? Your manual text edits on this scene will be lost.')) {
+      return;
+    }
+    try {
+      const updated = await resetSceneText(activeScene);
+      updateScene(activeScene.id, () => updated);
+    } catch (err) {
+      console.error('Reset text failed:', err);
+    }
   };
 
   const handleConfirmAll = () => {
@@ -291,20 +324,36 @@ export const ImageReviewScreen: React.FC = () => {
                 <Move className="w-3.5 h-3.5 text-[var(--color-peacock)]" />
                 <span>Drag text block on canvas</span>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  updateSceneTextLayer(activeScene.id, (layer) => ({
-                    ...layer,
-                    xOffset: 0,
-                    yOffset: 0,
-                  }))
-                }
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-900 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Center</span>
-              </button>
+              <div className="flex items-center gap-3">
+                {saveStatus !== 'idle' && (
+                  <span className="text-[11px] font-medium text-stone-500">
+                    {saveStatus === 'saving' ? 'Saving...' : saveStatus === 'saved' ? 'Saved' : 'Save failed'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetText}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-900 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset text</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSceneTextLayer(activeScene.id, (layer) => ({
+                      ...layer,
+                      xOffset: 0,
+                      yOffset: 0,
+                      elements: layer.elements?.map((el) => ({ ...el, x: 50 })),
+                    }))
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-900 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Center</span>
+                </button>
+              </div>
             </div>
 
             <div className="relative">
@@ -320,11 +369,20 @@ export const ImageReviewScreen: React.FC = () => {
                   )
                 }
                 onTextPositionChange={(xOffset, yOffset) =>
-                  updateSceneTextLayer(activeScene.id, (layer) => ({
-                    ...layer,
-                    xOffset,
-                    yOffset,
-                  }))
+                  updateSceneTextLayer(activeScene.id, (layer) => {
+                    const dx = xOffset - (layer.xOffset || 0);
+                    const dy = yOffset - (layer.yOffset || 0);
+                    return {
+                      ...layer,
+                      xOffset,
+                      yOffset,
+                      elements: layer.elements?.map((el) => ({
+                        ...el,
+                        x: Math.max(7, Math.min(93, el.x + dx)),
+                        y: Math.max(7, Math.min(93, el.y + dy)),
+                      })),
+                    };
+                  })
                 }
               />
 
@@ -556,6 +614,9 @@ export const ImageReviewScreen: React.FC = () => {
                     updateSceneTextLayer(activeScene.id, (l) => ({
                       ...l,
                       headingFont: e.target.value,
+                      elements: l.elements?.map((el) =>
+                        el.role === 'heading' ? { ...el, fontFamily: e.target.value } : el
+                      ),
                     }))
                   }
                   className="w-full px-2.5 py-2 text-xs rounded-lg border border-stone-200 bg-white text-stone-900"
@@ -577,6 +638,9 @@ export const ImageReviewScreen: React.FC = () => {
                     updateSceneTextLayer(activeScene.id, (l) => ({
                       ...l,
                       bodyFont: e.target.value,
+                      elements: l.elements?.map((el) =>
+                        el.role !== 'heading' ? { ...el, fontFamily: e.target.value } : el
+                      ),
                     }))
                   }
                   className="w-full px-2.5 py-2 text-xs rounded-lg border border-stone-200 bg-white text-stone-900"
@@ -626,7 +690,12 @@ export const ImageReviewScreen: React.FC = () => {
                       key={hex}
                       type="button"
                       onClick={() =>
-                        updateAndPatchTextLayer((l) => ({ ...l, color: hex, colorManuallySet: true }))
+                        updateAndPatchTextLayer((l) => ({
+                          ...l,
+                          color: hex,
+                          colorManuallySet: true,
+                          elements: l.elements?.map((el) => ({ ...el, color: hex })),
+                        }))
                       }
                       style={{ backgroundColor: hex }}
                       aria-label={`Color ${hex}`}
@@ -645,6 +714,7 @@ export const ImageReviewScreen: React.FC = () => {
                         ...l,
                         color: e.target.value,
                         colorManuallySet: true,
+                        elements: l.elements?.map((el) => ({ ...el, color: e.target.value })),
                       }))
                     }
                     aria-label="Custom text color"
@@ -697,6 +767,7 @@ export const ImageReviewScreen: React.FC = () => {
                         updateSceneTextLayer(activeScene.id, (l) => ({
                           ...l,
                           alignment: al.val,
+                          elements: l.elements?.map((el) => ({ ...el, alignment: al.val })),
                         }))
                       }
                       className={`py-1.5 rounded-md flex items-center justify-center cursor-pointer ${

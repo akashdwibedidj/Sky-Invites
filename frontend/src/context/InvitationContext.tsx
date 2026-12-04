@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { createEmptyInvitationDraft, MOCK_INVITATIONS } from '../data/mockInvitations';
+import { patchScene } from '../services/api';
 import {
   AnimationPlan,
   DesignPreferences,
@@ -61,6 +62,7 @@ interface InvitationContextValue {
   setInvitationId: (id: string) => void;
   updateScene: (sceneId: string, updater: (scene: Scene) => Scene) => void;
   updateSceneTextLayer: (sceneId: string, updater: (layer: TextLayer) => TextLayer) => void;
+  saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   updateSceneAnimationPlan: (sceneId: string, updater: (plan: AnimationPlan) => AnimationPlan) => void;
   setSelectedSceneId: (sceneId: string | null) => void;
   updateActiveStatus: (status: Invitation['status'], exportedVideoUrl?: string) => void;
@@ -77,6 +79,8 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [isLoadingDashboard, setIsLoadingDashboard] = useState<boolean>(true);
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -231,12 +235,37 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const updateSceneTextLayer = useCallback(
     (sceneId: string, updater: (layer: TextLayer) => TextLayer) => {
-      updateScene(sceneId, (sc) => ({
-        ...sc,
-        textLayer: updater(sc.textLayer),
-      }));
+      let updatedSceneSnapshot: Scene | null = null;
+      let nextLayerSnapshot: TextLayer | null = null;
+      updateScene(sceneId, (sc) => {
+        const nextLayer = updater(sc.textLayer);
+        nextLayerSnapshot = nextLayer;
+        updatedSceneSnapshot = { ...sc, textLayer: nextLayer };
+        return updatedSceneSnapshot;
+      });
+
+      // Debounced autosave (~1s) for backend-persisted scenes
+      if (updatedSceneSnapshot && nextLayerSnapshot) {
+        const sc = updatedSceneSnapshot as Scene;
+        const layerToSave = nextLayerSnapshot;
+        const invId = sc.invitation_id || activeInvitationId;
+        if (invId && !invId.startsWith('inv-') && !invId.startsWith('demo-')) {
+          if (saveTimersRef.current[sceneId]) {
+            clearTimeout(saveTimersRef.current[sceneId]);
+          }
+          setSaveStatus('saving');
+          saveTimersRef.current[sceneId] = setTimeout(() => {
+            patchScene({ ...sc, invitation_id: invId }, { text_layer: layerToSave })
+              .then(() => setSaveStatus('saved'))
+              .catch((err) => {
+                console.error('Autosave text_layer failed:', err);
+                setSaveStatus('error');
+              });
+          }, 1000);
+        }
+      }
     },
-    [updateScene]
+    [updateScene, activeInvitationId]
   );
 
   const updateSceneAnimationPlan = useCallback(
@@ -317,6 +346,7 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setInvitationId,
         updateScene,
         updateSceneTextLayer,
+        saveStatus,
         updateSceneAnimationPlan,
         setSelectedSceneId,
         updateActiveStatus,

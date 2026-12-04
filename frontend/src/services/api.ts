@@ -689,6 +689,28 @@ export async function patchScene(
 }
 
 /**
+ * resetSceneText
+ */
+export async function resetSceneText(scene: Scene): Promise<Scene> {
+  const { invitationId, sceneIndex } = extractInvitationId(scene);
+  const res = await fetch(`${API_URL}/api/invitations/${invitationId}/scenes/${sceneIndex}/reset-text`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+  if (res.status === 401) { handle401(); throw new ApiError('Not authenticated', 401); }
+  if (!res.ok) {
+    throw new Error(`Failed to reset scene text: ${res.statusText}`);
+  }
+  const data = await res.json();
+  return {
+    ...data.scene,
+    imageUrl: resolveMediaUrl(data.scene.imageUrl),
+    videoUrl: data.scene.videoUrl ? resolveMediaUrl(data.scene.videoUrl) : undefined,
+    invitation_id: invitationId,
+  };
+}
+
+/**
  * 6. exportVideo
  */
 export async function exportVideo(

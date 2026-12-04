@@ -451,6 +451,9 @@ def backend_scene_to_frontend(scene: dict[str, Any], invitation_id: str, inv_inp
     text_layer = scene.get("text_layer")
     if not text_layer:
         text_layer = build_default_text_layer(scene, inv_input)
+    else:
+        from app.render.text_migrate import migrate_text_layer
+        text_layer = migrate_text_layer(text_layer)
 
     raw_animation_plan = scene.get("animation_plan")
     has_video = bool(scene.get("video_path"))
@@ -566,7 +569,12 @@ def _generate_and_layout_single_scene(
         _generate_one_image(scene["image_prompt"], out, prev_b64)
         img_rel = rel(out)
 
-        text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
+        from app.render.text_migrate import migrate_text_layer
+        existing_tl = scene.get("text_layer")
+        if existing_tl:
+            text_layer = migrate_text_layer(existing_tl)
+        else:
+            text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
 
         update_scene(
             invitation_id,
@@ -1323,6 +1331,29 @@ def patch_scene(
 
     if fields_to_update:
         update_scene(invitation_id, scene_index, **fields_to_update)
+
+    fresh_st = load_state(invitation_id)
+    updated_scene = next(s for s in fresh_st["scenes"] if s["scene_index"] == scene_index)
+    return {
+        "invitation_id": invitation_id,
+        "scene": backend_scene_to_frontend(updated_scene, invitation_id, fresh_st.get("input", {})),
+    }
+
+
+@app.post("/api/invitations/{invitation_id}/scenes/{scene_index}/reset-text")
+def reset_scene_text(
+    invitation_id: str,
+    scene_index: int,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    st = _load_and_assert_owner(invitation_id, current_user)
+    scene = next((s for s in st["scenes"] if s["scene_index"] == scene_index), None)
+    if not scene:
+        raise HTTPException(status_code=404, detail=f"Scene {scene_index} not found")
+
+    inv_input = st.get("input", {})
+    new_text_layer = build_text_layer(scene, inv_input, {})
+    update_scene(invitation_id, scene_index, text_layer=new_text_layer)
 
     fresh_st = load_state(invitation_id)
     updated_scene = next(s for s in fresh_st["scenes"] if s["scene_index"] == scene_index)

@@ -340,6 +340,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   return (
     <div
       ref={containerRef}
+      style={{ containerType: 'inline-size' }}
       className={`relative aspect-[9/16] w-full overflow-hidden rounded-[26px] border border-stone-200/90 bg-[#FAF7F2] shadow-[0_14px_40px_rgba(28,25,23,0.08)] select-none ${className}`}
     >
       {/* Layer 1: Background Image / Video Layer */}
@@ -420,48 +421,111 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
         compact={compact}
       />
 
-      {/* Layer 3: Independent Editable Text Overlay Layer (7% safe margin = 86% usable width, matches adapter.py TEXT_MAX_WIDTH=0.86) */}
-      <div
-        style={{ padding: '7%' }}
-        className={`absolute inset-0 z-30 flex flex-col ${placementClass} pointer-events-none overflow-hidden`}
-      >
+      {/* Layer 3: Independent Editable Text Overlay Layer */}
+      {textLayer.schemaVersion === 2 && textLayer.elements && textLayer.elements.length > 0 ? (
         <div
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          style={{
-            transform: `translate(${textLayer.xOffset}%, ${textLayer.yOffset}%)`,
-          }}
-          className={`flex flex-col ${alignClass} gap-1.5 w-full max-w-full transition-shadow ${
-            draggableText
-              ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl py-2 border ${
-                  isDragging
-                    ? 'border-[#B88B58] bg-white/45 backdrop-blur-[2px] shadow-md'
-                    : 'border-dashed border-[#B88B58]/55 hover:border-[#B88B58] hover:bg-white/25'
-                }`
-              : ''
+          className={`absolute inset-0 z-30 overflow-hidden ${
+            draggableText ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'
           }`}
         >
-          {textLayer.lines.map((line, index) => (
-            <AnimatedTextLine
-              key={`${line.id}-${playbackTrigger}`}
-              line={line}
-              index={index}
-              animation={textLayer.animation}
-              sequentialDelayMs={textLayer.sequentialDelayMs}
-              animateText={animateText}
-              headingFont={textLayer.headingFont}
-              bodyFont={textLayer.bodyFont}
-              baseFontSize={textLayer.fontSize}
-              color={textLayer.color}
-              compact={compact}
-              isSelected={selectedLineId === line.id}
-              onSelect={onSelectLine ? () => onSelectLine(line.id) : undefined}
-            />
-          ))}
+          {textLayer.elements.map((el, index) => {
+            const elText = el.paragraphs
+              .map((p) => p.spans.map((s) => s.text).join(''))
+              .join('\n');
+            const delaySec = (index * (textLayer.sequentialDelayMs || 250)) / 1000;
+            const isSelected = selectedLineId === el.id;
+            const firstSpan = el.paragraphs[0]?.spans[0];
+            const elColor = firstSpan?.color || el.color;
+            const elFontSizePct = firstSpan?.fontSize ?? el.fontSize;
+            const elBold = firstSpan?.bold ?? el.weight >= 600;
+
+            return (
+              <motion.div
+                key={`${el.id}-${playbackTrigger}`}
+                onClick={(e) => {
+                  if (onSelectLine) {
+                    e.stopPropagation();
+                    onSelectLine(el.id);
+                  }
+                }}
+                initial={animateText ? { opacity: 0, y: textLayer.animation === 'Slide-up' ? 14 : 0 } : { opacity: 1, y: 0 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.52, delay: animateText ? delaySec : 0, ease: [0.16, 1, 0.3, 1] }}
+                style={{
+                  position: 'absolute',
+                  left: `${el.x}%`,
+                  top: `${el.y}%`,
+                  width: `${el.width}%`,
+                  transform: 'translate(-50%, -50%)',
+                  textAlign: el.alignment,
+                  fontFamily: `"${el.fontFamily}", serif`,
+                  fontSize: `${elFontSizePct}cqw`,
+                  fontWeight: elBold ? 700 : 400,
+                  color: elColor,
+                  lineHeight: el.lineSpacing,
+                  letterSpacing: `${el.letterSpacing}em`,
+                  textTransform: el.uppercase ? 'uppercase' : 'none',
+                  textShadow: '0 2px 10px rgba(0,0,0,0.45)',
+                  whiteSpace: 'pre-wrap',
+                }}
+                className={`transition-shadow ${
+                  onSelectLine ? 'pointer-events-auto cursor-pointer' : ''
+                } ${
+                  isSelected ? 'ring-1 ring-[#B88B58] rounded px-1 bg-black/15' : ''
+                }`}
+              >
+                {elText}
+              </motion.div>
+            );
+          })}
         </div>
-      </div>
+      ) : (
+        <div
+          style={{ padding: '7%' }}
+          className={`absolute inset-0 z-30 flex flex-col ${placementClass} pointer-events-none overflow-hidden`}
+        >
+          <div
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{
+              transform: `translate(${textLayer.xOffset}%, ${textLayer.yOffset}%)`,
+            }}
+            className={`flex flex-col ${alignClass} gap-1.5 w-full max-w-full transition-shadow ${
+              draggableText
+                ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl py-2 border ${
+                    isDragging
+                      ? 'border-[#B88B58] bg-white/45 backdrop-blur-[2px] shadow-md'
+                      : 'border-dashed border-[#B88B58]/55 hover:border-[#B88B58] hover:bg-white/25'
+                  }`
+                : ''
+            }`}
+          >
+            {textLayer.lines.map((line, index) => (
+              <AnimatedTextLine
+                key={`${line.id}-${playbackTrigger}`}
+                line={line}
+                index={index}
+                animation={textLayer.animation}
+                sequentialDelayMs={textLayer.sequentialDelayMs}
+                animateText={animateText}
+                headingFont={textLayer.headingFont}
+                bodyFont={textLayer.bodyFont}
+                baseFontSize={textLayer.fontSize}
+                color={textLayer.color}
+                compact={compact}
+                isSelected={selectedLineId === line.id}
+                onSelect={onSelectLine ? () => onSelectLine(line.id) : undefined}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

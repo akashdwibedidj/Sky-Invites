@@ -121,139 +121,95 @@ def ensure_video_clip(
 
 
 def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
-    """Convert a frontend scene dict's textLayer config into renderer TextLayer objects."""
-    text_layer_cfg = sc.get("textLayer") or {}
-    raw_lines = text_layer_cfg.get("lines") or []
-    heading_font = text_layer_cfg.get("headingFont") or "Playfair Display"
-    body_font = text_layer_cfg.get("bodyFont") or "Cormorant Garamond"
-    base_font_size = float(text_layer_cfg.get("fontSize") or 22)
-    color = text_layer_cfg.get("color") or "#FFFFFF"
-    alignment = text_layer_cfg.get("alignment") or "center"
-    if alignment not in ("left", "center", "right"):
-        alignment = "center"
-    placement = text_layer_cfg.get("placement") or "center"
-    x_offset_pct = float(text_layer_cfg.get("xOffset") or 0)
-    y_offset_pct = float(text_layer_cfg.get("yOffset") or 0)
+    """Convert a frontend scene dict's textLayer (v2 elements) into renderer TextLayer objects."""
+    from .text_migrate import migrate_text_layer
+
+    text_layer_cfg = migrate_text_layer(sc.get("textLayer") or {})
+    elements = text_layer_cfg.get("elements") or []
     anim_preset = map_text_animation(text_layer_cfg.get("animation"))
     seq_delay_ms = float(text_layer_cfg.get("sequentialDelayMs") or 250)
 
-    # (text, font, color, bold, px_size, start_time, role, line_spacing, letter_spacing, uppercase)
-    lines_data: list[tuple[str, str, str, bool, int, float, str, float, float, bool]] = []
-    for l_idx, line in enumerate(raw_lines):
-        text = str(line.get("text") or "").strip()
+    layers: list[TextLayer] = []
+    for l_idx, el in enumerate(elements):
+        if not isinstance(el, dict):
+            continue
+        paragraphs = el.get("paragraphs") or []
+        para_texts: list[str] = []
+        first_span_color: str | None = None
+        first_span_size: float | None = None
+        first_span_bold: bool | None = None
+        for p in paragraphs:
+            if not isinstance(p, dict):
+                continue
+            spans = p.get("spans") or []
+            span_parts: list[str] = []
+            for sp in spans:
+                if not isinstance(sp, dict):
+                    continue
+                t = str(sp.get("text") or "")
+                if t:
+                    span_parts.append(t)
+                if first_span_color is None and sp.get("color"):
+                    first_span_color = str(sp["color"])
+                if first_span_size is None and sp.get("fontSize") is not None:
+                    first_span_size = float(sp["fontSize"])
+                if first_span_bold is None and sp.get("bold") is not None:
+                    first_span_bold = bool(sp["bold"])
+            joined = "".join(span_parts).strip()
+            if joined:
+                para_texts.append(joined)
+
+        text = "\n".join(para_texts).strip()
         if not text:
             continue
-        role = str(line.get("role") or "detail").lower()
-        line_color = str(line.get("color") or color)
-        custom_size = line.get("fontSize")
-        is_highlighted = bool(line.get("isHighlighted"))
 
-        if role == "kicker":
-            font = body_font
-            scale = 0.44
-            min_preview_px = 8
-            bold = False
-            line_spacing = 1.2
-            letter_spacing = 0.16
-            uppercase = True
-        elif role in ("heading", "title"):
-            font = heading_font
-            scale = 1.18
-            min_preview_px = 13
-            bold = True
-            line_spacing = 1.16
-            letter_spacing = 0.0
-            uppercase = False
-        elif role == "subheading" or is_highlighted:
-            font = body_font
-            scale = 0.78
-            min_preview_px = 11
-            bold = True
-            line_spacing = 1.32
-            letter_spacing = 0.0
-            uppercase = False
-        elif role == "footer":
-            font = body_font
-            scale = 0.48
-            min_preview_px = 8
-            bold = False
-            line_spacing = 1.2
-            letter_spacing = 0.06
-            uppercase = False
-        else:
-            font = body_font
-            scale = 0.56
-            min_preview_px = 9
-            bold = False
-            line_spacing = 1.4
-            letter_spacing = 0.0
-            uppercase = False
-
-        preview_px = float(custom_size) if custom_size else max(min_preview_px, round(base_font_size * scale))
-        px_size = int(round(max(min_preview_px, preview_px) * SCALE_FACTOR))
+        font_family = str(el.get("fontFamily") or "Cormorant Garamond")
+        font_size_pct = float(first_span_size if first_span_size is not None else (el.get("fontSize") or 3.5))
+        px_size = int(round((font_size_pct / 100.0) * 1080.0))
         px_size = max(24, min(220, px_size))
-        lines_data.append((
-            text, font, line_color, bold, px_size,
-            l_idx * (seq_delay_ms / 1000.0), role,
-            line_spacing, letter_spacing, uppercase,
-        ))
 
-    layers: list[TextLayer] = []
-    if not lines_data:
-        return layers
+        color = first_span_color or str(el.get("color") or "#FFFFFF")
+        weight = int(el.get("weight") or 400)
+        bold = first_span_bold if first_span_bold is not None else (weight >= 600)
 
-    if placement == "top":
-        y_center_base = 0.22
-    elif placement == "bottom":
-        y_center_base = 0.78
-    else:
-        y_center_base = 0.50
+        alignment = str(el.get("alignment") or "center")
+        if alignment not in ("left", "center", "right"):
+            alignment = "center"
 
-    y_center_pct = max(0.10, min(0.90, y_center_base + (y_offset_pct / 100.0)))
-    x_pos_pct = max(0.07, min(0.93, 0.50 + (x_offset_pct / 100.0)))
+        x_pct = max(SAFE_TOP, min(SAFE_BOTTOM, float(el.get("x") or 50.0) / 100.0))
+        y_pct = max(SAFE_TOP, min(SAFE_BOTTOM, float(el.get("y") or 50.0) / 100.0))
+        width_pct = max(0.10, min(0.96, float(el.get("width") or 86.0) / 100.0))
+        line_spacing = float(el.get("lineSpacing") or 1.3)
+        letter_spacing = float(el.get("letterSpacing") or 0.0)
+        uppercase = bool(el.get("uppercase", False))
+        start_time = l_idx * (seq_delay_ms / 1000.0)
 
-    ref_canvas = Canvas(width=1080, height=1920)
-    draft_layers: list[tuple[TextLayer, float]] = []
-    for l_idx, (text, font, l_color, bold, px_size, start_time, role, line_spacing, letter_spacing, uppercase) in enumerate(lines_data):
-        layer = TextLayer(
-            id=f"{scene_id}_l{l_idx}",
-            text=text,
-            font=font,
-            size=px_size,
-            color=l_color,
-            bold=bold,
-            align=alignment,  # type: ignore
-            x=x_pos_pct,
-            y=0.5,
-            max_width=TEXT_MAX_WIDTH,
-            line_spacing=line_spacing,
-            letter_spacing=letter_spacing,
-            uppercase=uppercase,
-            stroke_width=0,
-            stroke_color="#000000",
-            shadow=True,
-            start=start_time,
-            end=None,
-            anim_in=anim_preset,
-            anim_in_duration=0.6,
-            anim_out="fade",
-            anim_out_duration=0.5,
+        layers.append(
+            TextLayer(
+                id=f"{scene_id}_l{l_idx}",
+                text=text,
+                font=font_family,
+                size=px_size,
+                color=color,
+                bold=bold,
+                align=alignment,  # type: ignore
+                x=x_pct,
+                y=y_pct,
+                max_width=width_pct,
+                line_spacing=line_spacing,
+                letter_spacing=letter_spacing,
+                uppercase=uppercase,
+                stroke_width=0,
+                stroke_color="#000000",
+                shadow=True,
+                start=start_time,
+                end=None,
+                anim_in=anim_preset,
+                anim_in_duration=0.6,
+                anim_out="fade",
+                anim_out_duration=0.5,
+            )
         )
-        h_pct = measure_layer_height(layer, ref_canvas) / float(ref_canvas.height)
-        draft_layers.append((layer, h_pct))
-
-    gap_pct = LINE_GAP_PX / float(ref_canvas.height)
-    total_height_pct = sum(h for _, h in draft_layers) + gap_pct * max(0, len(draft_layers) - 1)
-    top_y_pct = y_center_pct - (total_height_pct / 2.0)
-    if top_y_pct + total_height_pct > SAFE_BOTTOM:
-        top_y_pct = SAFE_BOTTOM - total_height_pct
-    top_y_pct = max(SAFE_TOP, top_y_pct)
-
-    current_y_pct = top_y_pct
-    for layer, h_pct in draft_layers:
-        line_center_y = current_y_pct + (h_pct / 2.0)
-        current_y_pct += h_pct + gap_pct
-        layers.append(layer.model_copy(update={"y": max(SAFE_TOP, min(SAFE_BOTTOM, line_center_y))}))
     return layers
 
 

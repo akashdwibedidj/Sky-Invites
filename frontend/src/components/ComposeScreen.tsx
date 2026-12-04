@@ -381,6 +381,16 @@ export const ComposeScreen: React.FC = () => {
                         lines: layer.lines.map((l) =>
                           l.id === line.id ? { ...l, text: e.target.value } : l
                         ),
+                        elements: layer.elements?.map((el) =>
+                          el.id === line.id
+                            ? {
+                                ...el,
+                                paragraphs: [
+                                  { spans: [{ ...(el.paragraphs[0]?.spans[0] || {}), text: e.target.value }] },
+                                ],
+                              }
+                            : el
+                        ),
                       }))
                     }
                     className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white text-stone-900 focus:outline-none focus:border-[var(--color-peacock)]"
