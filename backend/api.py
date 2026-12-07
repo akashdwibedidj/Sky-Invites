@@ -32,9 +32,12 @@ PROJECT_ROOT = BACKEND_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# Load environment variables
-load_dotenv(BACKEND_DIR / ".env", override=True)
-load_dotenv(PROJECT_ROOT / ".env", override=True)
+# Load environment variables (never read .env in development mode)
+if os.environ.get("APP_ENV", "").strip().lower() == "development":
+    load_dotenv(BACKEND_DIR / ".env.local", override=True)
+else:
+    load_dotenv(BACKEND_DIR / ".env", override=True)
+    load_dotenv(PROJECT_ROOT / ".env", override=True)
 
 from config import (
     ALLOWED_FONTS,
@@ -117,6 +120,15 @@ def validate_startup_config() -> None:
         raise RuntimeError("XAI_API_KEY environment variable is required.")
 
     if not IS_PRODUCTION:
+        if APP_ENV == "development":
+            from urllib.parse import urlparse
+            db_url = os.environ.get("DATABASE_URL", "").strip()
+            if db_url:
+                host = (urlparse(db_url).hostname or "").lower()
+                if host not in ("localhost", "127.0.0.1", "::1"):
+                    raise RuntimeError(
+                        f"Refusing to start in development mode: DATABASE_URL host '{host}' is not localhost/127.0.0.1."
+                    )
         return
 
     frontend_origin = os.environ.get("FRONTEND_ORIGIN", "").strip()

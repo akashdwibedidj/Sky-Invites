@@ -6,9 +6,11 @@ import {
   FallingEffect,
   Scene,
   TextAnimation,
+  TextElement,
   TextLine,
 } from '../types/invitation';
 import { FallingEffectsOverlay } from './FallingEffectsOverlay';
+import { EditableTextBox } from './EditableTextBox';
 
 interface PhoneFrameProps {
   scene: Scene;
@@ -18,9 +20,12 @@ interface PhoneFrameProps {
   animateMotion?: boolean;
   animateText?: boolean;
   draggableText?: boolean;
+  editableText?: boolean;
   onTextPositionChange?: (xOffset: number, yOffset: number) => void;
+  onUpdateElement?: (elementId: string, updater: (el: TextElement) => TextElement) => void;
   selectedLineId?: string | null;
   onSelectLine?: (lineId: string) => void;
+  onDeselect?: () => void;
   onAutoColorDetected?: (color: string) => void;
   playbackTrigger?: number;
   className?: string;
@@ -266,9 +271,12 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   animateMotion = false,
   animateText = false,
   draggableText = false,
+  editableText = false,
   onTextPositionChange,
+  onUpdateElement,
   selectedLineId = null,
   onSelectLine,
+  onDeselect,
   onAutoColorDetected,
   playbackTrigger = 0,
   className = '',
@@ -277,6 +285,8 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
 }) => {
   const [imgError, setImgError] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [editingElementId, setEditingElementId] = useState<string | null>(null);
+  const [showCenterSnap, setShowCenterSnap] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{
     pointerX: number;
@@ -355,6 +365,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
             autoPlay
             muted
             playsInline
+            draggable={false}
             className="w-full h-full object-cover"
           />
         ) : !imgError && scene.imageUrl ? (
@@ -363,6 +374,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
             alt={scene.title}
             crossOrigin="anonymous"
             referrerPolicy="no-referrer"
+            draggable={false}
             onError={() => setImgError(true)}
             onLoad={(e) => {
               if (textLayer.colorManuallySet || !onAutoColorDetected) return;
@@ -424,64 +436,80 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
       {/* Layer 3: Independent Editable Text Overlay Layer */}
       {textLayer.schemaVersion === 2 && textLayer.elements && textLayer.elements.length > 0 ? (
         <div
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onClick={() => {
+            setEditingElementId(null);
+            onDeselect?.();
+          }}
           className={`absolute inset-0 z-30 overflow-hidden ${
-            draggableText ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'
+            editableText ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >
-          {textLayer.elements.map((el, index) => {
-            const elText = el.paragraphs
-              .map((p) => p.spans.map((s) => s.text).join(''))
-              .join('\n');
-            const delaySec = (index * (textLayer.sequentialDelayMs || 250)) / 1000;
-            const isSelected = selectedLineId === el.id;
-            const firstSpan = el.paragraphs[0]?.spans[0];
-            const elColor = firstSpan?.color || el.color;
-            const elFontSizePct = firstSpan?.fontSize ?? el.fontSize;
-            const elBold = firstSpan?.bold ?? el.weight >= 600;
-
-            return (
-              <motion.div
-                key={`${el.id}-${playbackTrigger}`}
-                onClick={(e) => {
-                  if (onSelectLine) {
-                    e.stopPropagation();
-                    onSelectLine(el.id);
-                  }
-                }}
-                initial={animateText ? { opacity: 0, y: textLayer.animation === 'Slide-up' ? 14 : 0 } : { opacity: 1, y: 0 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.52, delay: animateText ? delaySec : 0, ease: [0.16, 1, 0.3, 1] }}
-                style={{
-                  position: 'absolute',
-                  left: `${el.x}%`,
-                  top: `${el.y}%`,
-                  width: `${el.width}%`,
-                  transform: 'translate(-50%, -50%)',
-                  textAlign: el.alignment,
-                  fontFamily: `"${el.fontFamily}", serif`,
-                  fontSize: `${elFontSizePct}cqw`,
-                  fontWeight: elBold ? 700 : 400,
-                  color: elColor,
-                  lineHeight: el.lineSpacing,
-                  letterSpacing: `${el.letterSpacing}em`,
-                  textTransform: el.uppercase ? 'uppercase' : 'none',
-                  textShadow: '0 2px 10px rgba(0,0,0,0.45)',
-                  whiteSpace: 'pre-wrap',
-                }}
-                className={`transition-shadow ${
-                  onSelectLine ? 'pointer-events-auto cursor-pointer' : ''
-                } ${
-                  isSelected ? 'ring-1 ring-[#B88B58] rounded px-1 bg-black/15' : ''
-                }`}
-              >
-                {elText}
-              </motion.div>
-            );
-          })}
+          {showCenterSnap && (
+            <div
+              className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#B88B58]/80 z-40"
+              aria-hidden="true"
+            />
+          )}
+          {textLayer.elements.map((el, index) => (
+            <EditableTextBox
+              key={el.id}
+              element={el}
+              index={index}
+              animateText={animateText}
+              sequentialDelayMs={textLayer.sequentialDelayMs || 250}
+              animation={textLayer.animation}
+              playbackTrigger={playbackTrigger}
+              editable={editableText}
+              isSelected={selectedLineId === el.id}
+              isEditing={editingElementId === el.id}
+              containerRef={containerRef}
+              onSelect={() => {
+                if (editingElementId && editingElementId !== el.id) {
+                  setEditingElementId(null);
+                }
+                onSelectLine?.(el.id);
+              }}
+              onStartEdit={() => {
+                onSelectLine?.(el.id);
+                setEditingElementId(el.id);
+              }}
+              onFinishEdit={(newText) => {
+                setEditingElementId(null);
+                if (!onUpdateElement) return;
+                onUpdateElement(el.id, (prev) => {
+                  const firstSpan = prev.paragraphs[0]?.spans[0];
+                  const baseBold = firstSpan?.bold ?? prev.weight >= 600;
+                  const baseItalic = firstSpan?.italic ?? false;
+                  const baseFontSize = firstSpan?.fontSize ?? prev.fontSize;
+                  const baseColor = firstSpan?.color ?? prev.color;
+                  const lines = newText.split('\n');
+                  return {
+                    ...prev,
+                    paragraphs: lines.map((lineText) => ({
+                      spans: [
+                        {
+                          text: lineText,
+                          bold: baseBold,
+                          italic: baseItalic,
+                          fontSize: baseFontSize,
+                          color: baseColor,
+                        },
+                      ],
+                    })),
+                  };
+                });
+              }}
+              onChangePosition={(x, y, snappedCenter) => {
+                setShowCenterSnap(snappedCenter);
+                if (!onUpdateElement) return;
+                onUpdateElement(el.id, (prev) => ({ ...prev, x, y }));
+              }}
+              onChangeWidth={(width) => {
+                if (!onUpdateElement) return;
+                onUpdateElement(el.id, (prev) => ({ ...prev, width }));
+              }}
+            />
+          ))}
         </div>
       ) : (
         <div

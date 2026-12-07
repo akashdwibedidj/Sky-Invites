@@ -149,6 +149,7 @@ export interface TextElement {
   fontSize: number; // % of frame width
   weight: number;
   color: string;
+  colorManuallySet?: boolean;
   isHighlighted: boolean;
   paragraphs: TextParagraph[];
 }

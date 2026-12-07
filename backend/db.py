@@ -19,11 +19,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# Load .env if present
-ENV_PATH = Path(__file__).resolve().parent / ".env"
-load_dotenv(ENV_PATH, override=True)
-PROJECT_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
-load_dotenv(PROJECT_ENV_PATH, override=True)
+# Load .env if present (never read .env in development mode)
+_BACKEND_DIR = Path(__file__).resolve().parent
+if os.environ.get("APP_ENV", "").strip().lower() == "development":
+    load_dotenv(_BACKEND_DIR / ".env.local", override=True)
+else:
+    ENV_PATH = _BACKEND_DIR / ".env"
+    load_dotenv(ENV_PATH, override=True)
+    PROJECT_ENV_PATH = _BACKEND_DIR.parent / ".env"
+    load_dotenv(PROJECT_ENV_PATH, override=True)
 
 Base = declarative_base()
 

@@ -21,7 +21,8 @@ import { GOOGLE_FONT_OPTIONS } from '../data/mockInvitations';
 import { ApiError, downloadInvitationPdf, editImageWithInstruction, patchScene, regenerateImage, resetSceneText } from '../services/api';
 import { useAuth } from '../site/context/AuthContext';
 import { InsufficientCreditsBanner } from './InsufficientCreditsBanner';
-import { TextAlignment, TextLayer, TextLine, TextPlacement } from '../types/invitation';
+import { TextElement } from '../types/invitation';
+import { ElementToolbar, LEVEL_PRESETS, TextLevel } from './ElementToolbar';
 import { PhoneFrame } from './PhoneFrame';
 
 const TEXT_COLOR_SWATCHES = ['#292524', '#382510', '#3A2826', '#687860', '#8F6534', '#FAF6EE'];
@@ -40,6 +41,7 @@ export const ImageReviewScreen: React.FC = () => {
 
   const { refreshCredits } = useAuth();
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [addLevel, setAddLevel] = useState<TextLevel>('detail');
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editInstruction, setEditInstruction] = useState('');
   const [isEditingImage, setIsEditingImage] = useState(false);
@@ -177,7 +179,7 @@ export const ImageReviewScreen: React.FC = () => {
   };
 
   const handleResetText = async () => {
-    if (!window.confirm('Reset this scene’s text back to the AI-generated default? Your manual text edits on this scene will be lost.')) {
+    if (!window.confirm('Reset this sceneâ€™s text back to the AI-generated default? Your manual text edits on this scene will be lost.')) {
       return;
     }
     try {
@@ -200,7 +202,7 @@ export const ImageReviewScreen: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-stone-200/80">
         <div>
           <p className="text-xs font-medium tracking-[0.16em] uppercase text-[var(--color-peacock-deep)] mb-1.5">
-            Stage 3 · Separate Layer Editor
+            Stage 3 Â· Separate Layer Editor
           </p>
           <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-stone-900">
             Image & Typography Review
@@ -208,7 +210,7 @@ export const ImageReviewScreen: React.FC = () => {
           <p className="mt-1 text-xs sm:text-sm text-stone-600 flex items-center gap-2">
             <Layers className="w-4 h-4 text-[var(--color-peacock)] shrink-0" />
             <span>
-              Text layer and image layer are saved separately — font, size, color, and position stay editable without altering the artwork.
+              Text layer and image layer are saved separately â€” font, size, color, and position stay editable without altering the artwork.
             </span>
           </p>
         </div>
@@ -359,30 +361,36 @@ export const ImageReviewScreen: React.FC = () => {
             <div className="relative">
               <PhoneFrame
                 scene={activeScene}
-                draggableText
+                editableText
                 showSafeFrameHint
                 selectedLineId={selectedLineId}
                 onSelectLine={(id) => setSelectedLineId(id)}
-                onAutoColorDetected={(color) =>
-                  updateAndPatchTextLayer((l) =>
-                    l.colorManuallySet ? l : { ...l, color }
-                  )
+                onDeselect={() => setSelectedLineId(null)}
+                onUpdateElement={(elementId, updater) =>
+                  updateSceneTextLayer(activeScene.id, (layer) => ({
+                    ...layer,
+                    elements: (layer.elements || []).map((el) =>
+                      el.id === elementId ? updater(el) : el
+                    ),
+                  }))
                 }
-                onTextPositionChange={(xOffset, yOffset) =>
-                  updateSceneTextLayer(activeScene.id, (layer) => {
-                    const dx = xOffset - (layer.xOffset || 0);
-                    const dy = yOffset - (layer.yOffset || 0);
-                    return {
-                      ...layer,
-                      xOffset,
-                      yOffset,
-                      elements: layer.elements?.map((el) => ({
-                        ...el,
-                        x: Math.max(7, Math.min(93, el.x + dx)),
-                        y: Math.max(7, Math.min(93, el.y + dy)),
-                      })),
-                    };
-                  })
+                onAutoColorDetected={(color) =>
+                  updateSceneTextLayer(activeScene.id, (l) => ({
+                    ...l,
+                    color: l.colorManuallySet ? l.color : color,
+                    elements: l.elements?.map((el) =>
+                      el.colorManuallySet
+                        ? el
+                        : {
+                            ...el,
+                            color,
+                            paragraphs: el.paragraphs.map((p) => ({
+                              ...p,
+                              spans: p.spans.map((s) => ({ ...s, color })),
+                            })),
+                          }
+                    ),
+                  }))
                 }
               />
 
@@ -403,7 +411,7 @@ export const ImageReviewScreen: React.FC = () => {
 
             <div className="mt-3 flex items-center justify-between text-[11px] text-stone-500 tabular-nums px-1">
               <span>
-                Offset: X {activeScene.textLayer.xOffset}% · Y {activeScene.textLayer.yOffset}%
+                Offset: X {activeScene.textLayer.xOffset}% Â· Y {activeScene.textLayer.yOffset}%
               </span>
               <span>Layer: Text + Artwork (Separate)</span>
             </div>
@@ -413,375 +421,120 @@ export const ImageReviewScreen: React.FC = () => {
         {/* Right: Side Inspector Panel */}
         <section className="lg:col-span-5 space-y-6">
           {/* Text Layer Controls */}
-          <div className="rounded-2xl border border-stone-200 bg-white p-6 space-y-5">
-            <div className="flex items-center justify-between">
+          <div className="rounded-2xl border border-stone-200 bg-white p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-serif text-lg font-semibold text-stone-900">
-                Text Layer — Card {activeScene.order}
+                Text Layer â€” Card {activeScene.order}
               </h2>
-              <button
-                type="button"
-                onClick={handleAddLine}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-peacock)] hover:text-[#704C22] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Line</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={addLevel}
+                  onChange={(e) => setAddLevel(e.target.value as TextLevel)}
+                  aria-label="New text box level"
+                  className="px-2 py-1 rounded-lg border border-stone-200 bg-white text-xs text-stone-700 focus:outline-none focus:border-[var(--color-peacock)]"
+                >
+                  {(['kicker', 'heading', 'subheading', 'detail'] as TextLevel[]).map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {LEVEL_PRESETS[lvl].label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const preset = LEVEL_PRESETS[addLevel];
+                    const newEl: TextElement = {
+                      id: `el-${Date.now()}`,
+                      role: addLevel,
+                      x: 50,
+                      y: 50,
+                      width: 80,
+                      alignment: 'center',
+                      lineSpacing: 1.3,
+                      letterSpacing: preset.letterSpacing,
+                      uppercase: preset.uppercase,
+                      fontFamily: activeScene.textLayer.bodyFont || 'Cormorant Garamond',
+                      fontSize: preset.fontSize,
+                      weight: preset.weight,
+                      color: activeScene.textLayer.color || '#1C1917',
+                      isHighlighted: false,
+                      paragraphs: [
+                        {
+                          spans: [
+                            {
+                              text: 'New text',
+                              bold: preset.weight >= 600,
+                              italic: false,
+                              fontSize: preset.fontSize,
+                              color: activeScene.textLayer.color || '#1C1917',
+                            },
+                          ],
+                        },
+                      ],
+                    };
+                    updateSceneTextLayer(activeScene.id, (layer) => ({
+                      ...layer,
+                      schemaVersion: 2,
+                      elements: [...(layer.elements || []), newEl],
+                    }));
+                    setSelectedLineId(newEl.id);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-xs font-medium text-stone-800 hover:bg-stone-50 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add text box</span>
+                </button>
+              </div>
             </div>
 
-            {/* Editable Lines */}
-            <div className="space-y-2">
-              {activeScene.textLayer.lines.map((line) => {
-                const isSelected = selectedLineId === line.id;
-                return (
-                  <div
-                    key={line.id}
-                    onClick={() => setSelectedLineId(line.id)}
-                    className={`flex items-center gap-2 rounded-lg p-1 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-amber-50/70 ring-1 ring-[#B88B58]/50' : 'hover:bg-stone-50'
-                    }`}
-                  >
-                    <span className="w-16 text-[10px] uppercase tracking-wider font-medium text-stone-400 shrink-0 pl-1">
-                      {line.role}
-                    </span>
-                    <input
-                      type="text"
-                      value={line.text}
-                      onFocus={() => setSelectedLineId(line.id)}
-                      onChange={(e) => handleUpdateLine(line.id, e.target.value)}
-                      onBlur={() => patchScene(activeScene, { text_layer: activeScene.textLayer }).catch(console.error)}
-                      className="flex-1 px-3 py-1.5 text-sm rounded-lg border border-stone-200 bg-white text-stone-900 focus:outline-none focus:border-[var(--color-peacock)]"
-                    />
-                    {activeScene.textLayer.lines.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteLine(line.id);
-                        }}
-                        aria-label="Remove line"
-                        className="p-1.5 text-stone-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Selected Element Controls */}
             {(() => {
-              const activeLine =
-                activeScene.textLayer.lines.find((l) => l.id === selectedLineId) ??
-                activeScene.textLayer.lines[0];
-              if (!activeLine) return null;
-              const baseSize = activeScene.textLayer.fontSize;
-              const defaultRolePx =
-                activeLine.role === 'heading'
-                  ? Math.round(baseSize * 1.18)
-                  : activeLine.role === 'subheading' || activeLine.isHighlighted
-                    ? Math.round(baseSize * 0.78)
-                    : activeLine.role === 'kicker'
-                      ? Math.round(baseSize * 0.44)
-                      : activeLine.role === 'footer'
-                        ? Math.round(baseSize * 0.48)
-                        : Math.round(baseSize * 0.56);
-              const currentLineSize = activeLine.fontSize ?? defaultRolePx;
-              const currentLineColor = activeLine.color ?? activeScene.textLayer.color;
-              const highlightTarget = activeScene.textLayer.highlightTarget ?? 'date';
-
-              const setHighlight = (target: 'date' | 'event') => {
-                updateAndPatchTextLayer((layer) => ({
-                  ...layer,
-                  highlightTarget: target,
-                  lines: layer.lines.map((l) => {
-                    if (l.role === 'heading' || l.role === 'kicker' || l.role === 'footer') {
-                      return l;
-                    }
-                    const looksLikeDate = /\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday/i.test(
-                      l.text
-                    );
-                    const shouldHighlight = target === 'date' ? looksLikeDate : !looksLikeDate;
-                    return { ...l, isHighlighted: shouldHighlight };
-                  }),
-                }));
-              };
-
+              const selectedEl = activeScene.textLayer.elements?.find(
+                (el) => el.id === selectedLineId
+              );
+              if (!selectedEl) {
+                return (
+                  <p className="text-xs text-stone-500 rounded-xl border border-dashed border-stone-200 bg-stone-50/60 px-3.5 py-3">
+                    Click a text line to edit it
+                  </p>
+                );
+              }
               return (
-                <div className="rounded-xl bg-stone-50 border border-stone-200/80 p-3 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-stone-700">
-                      Selected: <span className="uppercase text-[var(--color-peacock)]">{activeLine.role}</span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <div className="inline-flex items-center rounded-lg border border-stone-200 bg-white overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateAndPatchTextLayer((l) => ({
-                              ...l,
-                              lines: l.lines.map((item) =>
-                                item.id === activeLine.id
-                                  ? { ...item, fontSize: Math.max(10, currentLineSize - 2) }
-                                  : item
-                              ),
-                            }))
-                          }
-                          aria-label="Decrease selected text size"
-                          className="px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <span className="px-2 text-[11px] tabular-nums text-stone-600">
-                          {currentLineSize}px
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateAndPatchTextLayer((l) => ({
-                              ...l,
-                              lines: l.lines.map((item) =>
-                                item.id === activeLine.id
-                                  ? { ...item, fontSize: Math.min(42, currentLineSize + 2) }
-                                  : item
-                              ),
-                            }))
-                          }
-                          aria-label="Increase selected text size"
-                          className="px-2 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <input
-                        type="color"
-                        value={currentLineColor}
-                        onChange={(e) =>
-                          updateAndPatchTextLayer((l) => ({
-                            ...l,
-                            colorManuallySet: true,
-                            lines: l.lines.map((item) =>
-                              item.id === activeLine.id ? { ...item, color: e.target.value } : item
-                            ),
-                          }))
-                        }
-                        aria-label="Selected element color"
-                        className="w-6 h-6 rounded-full border border-stone-300 cursor-pointer p-0 bg-transparent"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1.5 border-t border-stone-200/70">
-                    <span className="text-[11px] font-medium text-stone-600">Highlight style</span>
-                    <div className="inline-flex rounded-lg bg-stone-200/70 p-0.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setHighlight('date')}
-                        className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer transition-colors ${
-                          highlightTarget === 'date'
-                            ? 'bg-white text-stone-900 shadow-xs'
-                            : 'text-stone-600 hover:text-stone-900'
-                        }`}
-                      >
-                        Date
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHighlight('event')}
-                        className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer transition-colors ${
-                          highlightTarget === 'event'
-                            ? 'bg-white text-stone-900 shadow-xs'
-                            : 'text-stone-600 hover:text-stone-900'
-                        }`}
-                      >
-                        Event / Function
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <ElementToolbar
+                  element={selectedEl}
+                  onUpdate={(updater) =>
+                    updateSceneTextLayer(activeScene.id, (layer) => ({
+                      ...layer,
+                      elements: (layer.elements || []).map((el) =>
+                        el.id === selectedEl.id ? updater(el) : el
+                      ),
+                    }))
+                  }
+                  onDuplicate={() => {
+                    const copy: TextElement = {
+                      ...selectedEl,
+                      id: `el-${Date.now()}`,
+                      x: Math.min(90, selectedEl.x + 4),
+                      y: Math.min(90, selectedEl.y + 4),
+                      paragraphs: selectedEl.paragraphs.map((p) => ({
+                        spans: p.spans.map((s) => ({ ...s })),
+                      })),
+                    };
+                    updateSceneTextLayer(activeScene.id, (layer) => ({
+                      ...layer,
+                      elements: [...(layer.elements || []), copy],
+                    }));
+                    setSelectedLineId(copy.id);
+                  }}
+                  onDelete={() => {
+                    updateSceneTextLayer(activeScene.id, (layer) => ({
+                      ...layer,
+                      elements: (layer.elements || []).filter((el) => el.id !== selectedEl.id),
+                    }));
+                    setSelectedLineId(null);
+                  }}
+                />
               );
             })()}
-
-            {/* Fonts & Size */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-stone-100">
-              <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                  Heading Font
-                </label>
-                <select
-                  value={activeScene.textLayer.headingFont}
-                  onChange={(e) =>
-                    updateSceneTextLayer(activeScene.id, (l) => ({
-                      ...l,
-                      headingFont: e.target.value,
-                      elements: l.elements?.map((el) =>
-                        el.role === 'heading' ? { ...el, fontFamily: e.target.value } : el
-                      ),
-                    }))
-                  }
-                  className="w-full px-2.5 py-2 text-xs rounded-lg border border-stone-200 bg-white text-stone-900"
-                >
-                  {GOOGLE_FONT_OPTIONS.map((f) => (
-                    <option key={f.name} value={f.name}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                  Body Font
-                </label>
-                <select
-                  value={activeScene.textLayer.bodyFont}
-                  onChange={(e) =>
-                    updateSceneTextLayer(activeScene.id, (l) => ({
-                      ...l,
-                      bodyFont: e.target.value,
-                      elements: l.elements?.map((el) =>
-                        el.role !== 'heading' ? { ...el, fontFamily: e.target.value } : el
-                      ),
-                    }))
-                  }
-                  className="w-full px-2.5 py-2 text-xs rounded-lg border border-stone-200 bg-white text-stone-900"
-                >
-                  {GOOGLE_FONT_OPTIONS.map((f) => (
-                    <option key={f.name} value={f.name}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Size & Color */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-stone-600">
-                    Text Scale
-                  </label>
-                  <span className="text-[11px] font-semibold text-stone-800 tabular-nums">
-                    {activeScene.textLayer.fontSize}px
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={16}
-                  max={32}
-                  value={activeScene.textLayer.fontSize}
-                  onChange={(e) =>
-                    updateSceneTextLayer(activeScene.id, (l) => ({
-                      ...l,
-                      fontSize: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full accent-[var(--color-peacock)] cursor-pointer"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1.5">
-                  Text Color
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {TEXT_COLOR_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() =>
-                        updateAndPatchTextLayer((l) => ({
-                          ...l,
-                          color: hex,
-                          colorManuallySet: true,
-                          elements: l.elements?.map((el) => ({ ...el, color: hex })),
-                        }))
-                      }
-                      style={{ backgroundColor: hex }}
-                      aria-label={`Color ${hex}`}
-                      className={`w-6 h-6 rounded-full border cursor-pointer ${
-                        activeScene.textLayer.color.toUpperCase() === hex.toUpperCase()
-                          ? 'ring-2 ring-[var(--color-peacock)] ring-offset-1 border-stone-400'
-                          : 'border-stone-300'
-                      }`}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    value={activeScene.textLayer.color}
-                    onChange={(e) =>
-                      updateAndPatchTextLayer((l) => ({
-                        ...l,
-                        color: e.target.value,
-                        colorManuallySet: true,
-                        elements: l.elements?.map((el) => ({ ...el, color: e.target.value })),
-                      }))
-                    }
-                    aria-label="Custom text color"
-                    className="w-6 h-6 rounded-full border border-stone-200 cursor-pointer p-0 bg-transparent"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Placement & Alignment */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                  Vertical Anchor
-                </label>
-                <div className="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-lg">
-                  {(['top', 'center', 'bottom'] as TextPlacement[]).map((pos) => (
-                    <button
-                      key={pos}
-                      type="button"
-                      onClick={() =>
-                        updateSceneTextLayer(activeScene.id, (l) => ({ ...l, placement: pos }))
-                      }
-                      className={`py-1 text-[11px] font-medium capitalize rounded-md cursor-pointer ${
-                        activeScene.textLayer.placement === pos
-                          ? 'bg-white text-stone-900 shadow-2xs'
-                          : 'text-stone-600'
-                      }`}
-                    >
-                      {pos}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                  Alignment
-                </label>
-                <div className="grid grid-cols-3 gap-1 p-1 bg-stone-100 rounded-lg">
-                  {[
-                    { val: 'left' as TextAlignment, icon: <AlignLeft className="w-3.5 h-3.5" /> },
-                    { val: 'center' as TextAlignment, icon: <AlignCenter className="w-3.5 h-3.5" /> },
-                    { val: 'right' as TextAlignment, icon: <AlignRight className="w-3.5 h-3.5" /> },
-                  ].map((al) => (
-                    <button
-                      key={al.val}
-                      type="button"
-                      onClick={() =>
-                        updateSceneTextLayer(activeScene.id, (l) => ({
-                          ...l,
-                          alignment: al.val,
-                          elements: l.elements?.map((el) => ({ ...el, alignment: al.val })),
-                        }))
-                      }
-                      className={`py-1.5 rounded-md flex items-center justify-center cursor-pointer ${
-                        activeScene.textLayer.alignment === al.val
-                          ? 'bg-white text-stone-900 shadow-2xs'
-                          : 'text-stone-600'
-                      }`}
-                    >
-                      {al.icon}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
 
           {/* Background Image Layer Controls */}
@@ -818,7 +571,7 @@ export const ImageReviewScreen: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-stone-800 bg-[var(--color-ivory-soft)] hover:bg-[#F2E9D7] border border-[var(--color-hairline)] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
-                <span>{regenLimitReached ? 'Regeneration used' : 'Regenerate image · Free regeneration'}</span>
+                <span>{regenLimitReached ? 'Regeneration used' : 'Regenerate image Â· Free regeneration'}</span>
               </button>
               {insufficientCredits && (
                 <div className="mt-3">

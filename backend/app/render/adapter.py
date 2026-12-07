@@ -180,7 +180,7 @@ def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
         y_pct = max(SAFE_TOP, min(SAFE_BOTTOM, float(el.get("y") or 50.0) / 100.0))
         width_pct = max(0.10, min(0.96, float(el.get("width") or 86.0) / 100.0))
         line_spacing = float(el.get("lineSpacing") or 1.3)
-        letter_spacing = float(el.get("letterSpacing") or 0.0)
+        letter_spacing = max(0.0, float(el.get("letterSpacing") or 0.0))
         uppercase = bool(el.get("uppercase", False))
         start_time = l_idx * (seq_delay_ms / 1000.0)
 
@@ -201,7 +201,7 @@ def build_scene_layers(sc: dict[str, Any], scene_id: str) -> list[TextLayer]:
                 uppercase=uppercase,
                 stroke_width=0,
                 stroke_color="#000000",
-                shadow=True,
+                shadow=False,
                 start=start_time,
                 end=None,
                 anim_in=anim_preset,

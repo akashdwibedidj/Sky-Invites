@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
+  Crosshair,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -19,8 +21,11 @@ import {
   FallingEffect,
   PageTransition,
   TextAnimation,
+  TextElement,
 } from '../types/invitation';
+import { DEFAULT_FONT_ID } from '../data/fontRegistry';
 import { PhoneFrame } from './PhoneFrame';
+
 
 function getSceneTransitionVariants(transition: PageTransition) {
   switch (transition) {
@@ -77,6 +82,7 @@ export const ComposeScreen: React.FC = () => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [playbackTrigger, setPlaybackTrigger] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
 
   const scenes = activeInvitation?.scenes ?? [];
 
@@ -357,47 +363,18 @@ export const ComposeScreen: React.FC = () => {
               <h2 className="font-serif text-lg font-semibold text-stone-900">
                 Clip 0{currentScene.order}: {currentScene.title}
               </h2>
-              <button
-                type="button"
-                onClick={() => setPlaybackTrigger((t) => t + 1)}
-                className="text-xs font-medium text-[var(--color-peacock)] hover:underline cursor-pointer"
-              >
-                Replay Text
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlaybackTrigger((t) => t + 1)}
+                  className="text-xs font-medium text-[var(--color-peacock)] hover:underline cursor-pointer"
+                >
+                  Replay Text
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2.5">
-              {currentScene.textLayer.lines.map((line) => (
-                <div key={line.id}>
-                  <label className="block text-[10px] uppercase tracking-wider text-stone-400 mb-1">
-                    {line.role}
-                  </label>
-                  <input
-                    type="text"
-                    value={line.text}
-                    onChange={(e) =>
-                      updateSceneTextLayer(currentScene.id, (layer) => ({
-                        ...layer,
-                        lines: layer.lines.map((l) =>
-                          l.id === line.id ? { ...l, text: e.target.value } : l
-                        ),
-                        elements: layer.elements?.map((el) =>
-                          el.id === line.id
-                            ? {
-                                ...el,
-                                paragraphs: [
-                                  { spans: [{ ...(el.paragraphs[0]?.spans[0] || {}), text: e.target.value }] },
-                                ],
-                              }
-                            : el
-                        ),
-                      }))
-                    }
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-200 bg-white text-stone-900 focus:outline-none focus:border-[var(--color-peacock)]"
-                  />
-                </div>
-              ))}
-            </div>
+
 
             {/* Text Transition & Sequential Timing */}
             <div className="pt-4 border-t border-stone-100 space-y-4">

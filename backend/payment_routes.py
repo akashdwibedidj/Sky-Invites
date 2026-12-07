@@ -42,9 +42,10 @@ REQUIRED_CURRENCY = "INR"
 
 
 def validate_razorpay_config() -> None:
-    """Refuse live Razorpay keys unless ALLOW_LIVE_PAYMENTS=true."""
+    """Refuse live Razorpay keys unless ALLOW_LIVE_PAYMENTS=true (always off in development)."""
     key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
-    allow_live = os.environ.get("ALLOW_LIVE_PAYMENTS", "").strip().lower() == "true"
+    is_dev = os.environ.get("APP_ENV", "production").strip().lower() == "development"
+    allow_live = False if is_dev else os.environ.get("ALLOW_LIVE_PAYMENTS", "").strip().lower() == "true"
     if key_id and not key_id.startswith("rzp_test_") and not allow_live:
         raise RuntimeError(
             "Refusing to start payment routes: RAZORPAY_KEY_ID must start with 'rzp_test_' "
