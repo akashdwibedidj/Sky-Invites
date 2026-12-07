@@ -23,6 +23,7 @@ interface PhoneFrameProps {
   editableText?: boolean;
   onTextPositionChange?: (xOffset: number, yOffset: number) => void;
   onUpdateElement?: (elementId: string, updater: (el: TextElement) => TextElement) => void;
+  onCommitElement?: () => void;
   selectedLineId?: string | null;
   onSelectLine?: (lineId: string) => void;
   onDeselect?: () => void;
@@ -274,6 +275,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   editableText = false,
   onTextPositionChange,
   onUpdateElement,
+  onCommitElement,
   selectedLineId = null,
   onSelectLine,
   onDeselect,
@@ -508,6 +510,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
                 if (!onUpdateElement) return;
                 onUpdateElement(el.id, (prev) => ({ ...prev, width }));
               }}
+              onCommit={onCommitElement}
             />
           ))}
         </div>

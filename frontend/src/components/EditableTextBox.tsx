@@ -18,6 +18,7 @@ interface EditableTextBoxProps {
   onFinishEdit: (newText: string) => void;
   onChangePosition: (x: number, y: number, snappedCenter: boolean) => void;
   onChangeWidth: (width: number) => void;
+  onCommit?: () => void;
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -36,6 +37,7 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
   onFinishEdit,
   onChangePosition,
   onChangeWidth,
+  onCommit,
   containerRef,
 }) => {
   const elText = el.paragraphs
@@ -134,6 +136,7 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
     if (dragRef.current) {
       dragRef.current = null;
       onChangePosition(el.x, el.y, false);
+      onCommit?.();
     }
   };
 

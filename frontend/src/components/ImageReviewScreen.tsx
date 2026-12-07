@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -13,6 +13,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Undo2,
+  Redo2,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -21,7 +23,7 @@ import { GOOGLE_FONT_OPTIONS } from '../data/mockInvitations';
 import { ApiError, downloadInvitationPdf, editImageWithInstruction, patchScene, regenerateImage, resetSceneText } from '../services/api';
 import { useAuth } from '../site/context/AuthContext';
 import { InsufficientCreditsBanner } from './InsufficientCreditsBanner';
-import { TextElement } from '../types/invitation';
+import { TextElement, TextLayer, TextLine } from '../types/invitation';
 import { ElementToolbar, LEVEL_PRESETS, TextLevel } from './ElementToolbar';
 import { PhoneFrame } from './PhoneFrame';
 
@@ -42,6 +44,159 @@ export const ImageReviewScreen: React.FC = () => {
   const { refreshCredits } = useAuth();
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [addLevel, setAddLevel] = useState<TextLevel>('detail');
+  const [history, setHistory] = useState<{ past: TextElement[][]; future: TextElement[][] }>({
+    past: [],
+    future: [],
+  });
+  const lastCommittedRef = useRef<TextElement[]>([]);
+  const typingTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const sc =
+      activeInvitation?.scenes.find((s) => s.id === selectedSceneId) ??
+      activeInvitation?.scenes[0];
+    lastCommittedRef.current = sc?.textLayer.elements
+      ? JSON.parse(JSON.stringify(sc.textLayer.elements))
+      : [];
+    setHistory({ past: [], future: [] });
+  }, [selectedSceneId, activeInvitation?.id]);
+
+  const getActiveScene = () =>
+    activeInvitation?.scenes.find((s) => s.id === selectedSceneId) ??
+    activeInvitation?.scenes[0];
+
+  const commitHistory = (snapshot?: TextElement[]) => {
+    const sc = getActiveScene();
+    const current = snapshot ?? sc?.textLayer.elements ?? [];
+    const prev = lastCommittedRef.current;
+    if (JSON.stringify(prev) === JSON.stringify(current)) return;
+    const clonedPrev: TextElement[] = JSON.parse(JSON.stringify(prev));
+    const clonedCurr: TextElement[] = JSON.parse(JSON.stringify(current));
+    setHistory((h) => ({
+      past: [...h.past, clonedPrev].slice(-50),
+      future: [],
+    }));
+    lastCommittedRef.current = clonedCurr;
+  };
+
+  const handleUndo = () => {
+    const sc = getActiveScene();
+    if (!sc || history.past.length === 0) return;
+    const prevSnapshot = history.past[history.past.length - 1];
+    const currentSnapshot: TextElement[] = JSON.parse(
+      JSON.stringify(sc.textLayer.elements || [])
+    );
+    setHistory((h) => ({
+      past: h.past.slice(0, -1),
+      future: [currentSnapshot, ...h.future].slice(0, 50),
+    }));
+    lastCommittedRef.current = JSON.parse(JSON.stringify(prevSnapshot));
+    updateSceneTextLayer(sc.id, (layer) => ({
+      ...layer,
+      elements: prevSnapshot,
+    }));
+  };
+
+  const handleRedo = () => {
+    const sc = getActiveScene();
+    if (!sc || history.future.length === 0) return;
+    const nextSnapshot = history.future[0];
+    const currentSnapshot: TextElement[] = JSON.parse(
+      JSON.stringify(sc.textLayer.elements || [])
+    );
+    setHistory((h) => ({
+      past: [...h.past, currentSnapshot].slice(-50),
+      future: h.future.slice(1),
+    }));
+    lastCommittedRef.current = JSON.parse(JSON.stringify(nextSnapshot));
+    updateSceneTextLayer(sc.id, (layer) => ({
+      ...layer,
+      elements: nextSnapshot,
+    }));
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if ((mod && e.key.toLowerCase() === 'y') || (mod && e.key.toLowerCase() === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSelectedLineId(null);
+        return;
+      }
+      const sc = getActiveScene();
+      if (!sc || !selectedLineId) return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        const next = (sc.textLayer.elements || []).filter((el) => el.id !== selectedLineId);
+        updateSceneTextLayer(sc.id, (layer) => ({ ...layer, elements: next }));
+        setSelectedLineId(null);
+        commitHistory(next);
+        return;
+      }
+
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        const selectedEl = (sc.textLayer.elements || []).find((el) => el.id === selectedLineId);
+        if (!selectedEl) return;
+        const copy: TextElement = {
+          ...selectedEl,
+          id: `el-${Date.now()}`,
+          x: Math.min(90, selectedEl.x + 4),
+          y: Math.min(90, selectedEl.y + 4),
+          paragraphs: selectedEl.paragraphs.map((p) => ({
+            spans: p.spans.map((s) => ({ ...s })),
+          })),
+        };
+        const next = [...(sc.textLayer.elements || []), copy];
+        updateSceneTextLayer(sc.id, (layer) => ({ ...layer, elements: next }));
+        setSelectedLineId(copy.id);
+        commitHistory(next);
+        return;
+      }
+
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1 : 0.2;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const next = (sc.textLayer.elements || []).map((el) =>
+          el.id === selectedLineId
+            ? {
+                ...el,
+                x: Math.round(Math.max(7, Math.min(93, el.x + dx)) * 10) / 10,
+                y: Math.round(Math.max(7, Math.min(93, el.y + dy)) * 10) / 10,
+              }
+            : el
+        );
+        updateSceneTextLayer(sc.id, (layer) => ({ ...layer, elements: next }));
+        commitHistory(next);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [editInstruction, setEditInstruction] = useState('');
   const [isEditingImage, setIsEditingImage] = useState(false);
@@ -374,6 +529,7 @@ export const ImageReviewScreen: React.FC = () => {
                     ),
                   }))
                 }
+                onCommitElement={() => commitHistory()}
                 onAutoColorDetected={(color) =>
                   updateSceneTextLayer(activeScene.id, (l) => ({
                     ...l,
@@ -501,14 +657,19 @@ export const ImageReviewScreen: React.FC = () => {
               return (
                 <ElementToolbar
                   element={selectedEl}
-                  onUpdate={(updater) =>
+                  onUpdate={(updater) => {
+                    const nextElements = (activeScene.textLayer.elements || []).map((el) =>
+                      el.id === selectedEl.id ? updater(el) : el
+                    );
                     updateSceneTextLayer(activeScene.id, (layer) => ({
                       ...layer,
-                      elements: (layer.elements || []).map((el) =>
-                        el.id === selectedEl.id ? updater(el) : el
-                      ),
-                    }))
-                  }
+                      elements: nextElements,
+                    }));
+                    if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                    typingTimerRef.current = window.setTimeout(() => {
+                      commitHistory(nextElements);
+                    }, 400);
+                  }}
                   onDuplicate={() => {
                     const copy: TextElement = {
                       ...selectedEl,
