@@ -255,53 +255,53 @@ def build_identity_data(category: str, inv_input: dict[str, Any]) -> dict[str, s
 
 CATEGORY_STYLE_DEFAULTS: dict[str, dict[str, Any]] = {
     "wedding": {
-        "art_medium": "Mughal miniature illustration and fine gouache stationery artwork",
-        "rendering_style": "Ornamental arched borders, gold-foil detailing, regal symmetrical stationery framing",
-        "decorative_motifs": ["floral jali lattice", "ornate mughal arch", "delicate lotus motifs", "burnished gold leaf trim"],
-        "textures": ["handmade deckled-edge cotton rag paper", "embossed gold foil"],
-        "typography_space": "Upper-to-center generous low-contrast negative space framed by decorative arch borders",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Indian wedding invitation, culturally appropriate, elegant",
+        "decorative_motifs": ["culturally appropriate wedding details suited to the couple's mood"],
+        "textures": ["tactile illustrated finish"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "engagement": {
-        "art_medium": "Modern romantic luxury stationery illustration",
-        "rendering_style": "Contemporary elegance, champagne gold accents, delicate geometric framing, airy luxury",
-        "decorative_motifs": ["intertwined botanical flourishes", "champagne sparkle line art", "geometric framing", "delicate crest border"],
-        "textures": ["heavy textured matte cardstock", "metallic foil-pressed accents"],
-        "typography_space": "Centered clear oval or rectangular negative space band with soft luminous gradient",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Warm, romantic engagement celebration, graceful and intimate",
+        "decorative_motifs": ["romantic celebratory details suited to the couple"],
+        "textures": ["soft artistic surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "birthday": {
-        "art_medium": "Editorial celebration illustration and premium card design",
-        "rendering_style": "Bold, vibrant, high-end editorial card artwork, playful sophistication",
-        "decorative_motifs": ["refined confetti motifs", "stylized floating balloons", "ribbon flourishes", "metallic party borders"],
-        "textures": ["premium coated art card", "glossy spot-varnish accents"],
-        "typography_space": "Spacious central or upper negative space framed by dynamic festive border motifs",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Joyful, lively birthday celebration, expressive and festive",
+        "decorative_motifs": ["playful celebratory details suited to the mood"],
+        "textures": ["expressive illustrated surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "baby shower": {
-        "art_medium": "Watercolor storybook illustration and hand-painted stationery art",
-        "rendering_style": "Soft botanicals, delicate washes, pastel tones, whimsical gentle linework",
-        "decorative_motifs": ["gentle leafy sprigs", "delicate botanical wreaths", "soft golden starlight dots", "subtle clouds"],
-        "textures": ["cold-press textured watercolor paper", "soft deckled edge"],
-        "typography_space": "Soft watercolor wash center with low visual noise, framed by delicate floral garland",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Gentle, affectionate baby shower mood, tender and hopeful",
+        "decorative_motifs": ["soft, heartwarming details suited to welcoming a baby"],
+        "textures": ["soft painterly surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "anniversary": {
-        "art_medium": "Vintage luxury stationery illustration and heirloom print art",
-        "rendering_style": "Heirloom elegance, timeless metallic accents, laurel framing, classic balanced composition",
-        "decorative_motifs": ["laurel leaf wreaths", "intaglio decorative corners", "interlinked filigree flourishes", "silver or gold trim"],
-        "textures": ["vintage laid paper", "intaglio engraved metallic leaf"],
-        "typography_space": "Classic symmetrical central stationery negative space with soft parchment tone",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Timeless, heartfelt anniversary celebration, warm and dignified",
+        "decorative_motifs": ["meaningful celebratory details reflecting shared warmth"],
+        "textures": ["warm fine-art surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "corporate": {
-        "art_medium": "Art Deco architectural graphics and executive stationery illustration",
-        "rendering_style": "Geometric precision, premium editorial aesthetic, sleek gilded linework, authoritative elegance",
-        "decorative_motifs": ["chevron geometric patterns", "architectural column lines", "minimalist border grids", "brass and bronze accents"],
-        "textures": ["heavy smooth linen cardstock", "stamped copper or brass foil linework"],
-        "typography_space": "Crisp geometric central negative space framed by clean structured borders",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Polished, confident executive gathering, refined and purposeful",
+        "decorative_motifs": ["clean visual accents suited to the event tone"],
+        "textures": ["crisp editorial surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
     "general celebration": {
-        "art_medium": "Refined contemporary celebration stationery artwork",
-        "rendering_style": "Festive elegance, balanced modern card framing, warm metallic highlights",
-        "decorative_motifs": ["golden starbursts", "celebratory ribbon accents", "tasteful modern border"],
-        "textures": ["heavy matte cardstock", "subtle metallic sheen"],
-        "typography_space": "Clean central open space with soft warm background gradient",
+        "art_medium": "2D illustration or painting",
+        "rendering_style": "Festive, welcoming celebration mood, warm and expressive",
+        "decorative_motifs": ["celebratory details suited to the gathering"],
+        "textures": ["tactile illustrated surface"],
+        "typography_space": "One calm, low-detail area for text, placed wherever suits the composition",
     },
 }
 
@@ -368,20 +368,20 @@ THEME_STYLE_OVERRIDES: dict[str, dict[str, Any]] = {
 
 SCENE_ROLE_COMPOSITION: dict[str, str] = {
     "identity": (
-        "Grand symmetrical stationery framing with majestic header and footer border motifs. "
-        "Prominent, uncluttered upper-to-center negative space specifically reserved for the primary names and celebration title."
+        "Opening scene introducing the hosts, names, and celebration title. "
+        "Choose a composition clearly different from the other scenes, with one calm, low-detail area for the primary title."
     ),
     "programme": (
-        "Structured stationery layout with subtle vertical rhythm and delicate side border dividers. "
-        "Generous central column of negative space arranged to accommodate sequential ceremony and agenda details."
+        "Schedule scene presenting the sequence of ceremonies and agenda items. "
+        "Choose a composition clearly different from the other scenes, with one calm, low-detail area for sequential details."
     ),
     "logistics": (
-        "Grounded, spacious stationery composition with balanced perimeter framing. "
-        "Wide open central and lower negative space band tailored for clear readability of date, time, and venue logistics."
+        "Practical details scene sharing the date, time, and venue information. "
+        "Choose a composition clearly different from the other scenes, with one calm, low-detail area for clear readability."
     ),
     "closing": (
-        "Softer, intimate stationery vignette with gentle framing and serene breathing room. "
-        "Open, warm central negative space reserved for a heartfelt farewell sentiment and RSVP details."
+        "Warm farewell scene for RSVP details and closing sentiments. "
+        "Choose a composition clearly different from the other scenes, with one calm, low-detail area for the closing note."
     ),
 }
 

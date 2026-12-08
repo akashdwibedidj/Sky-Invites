@@ -226,14 +226,14 @@ def _default_role(idx: int, n: int) -> str:
 # Override per category by adding "motion_elements": [...] to get_category_rules().
 
 DEFAULT_MOTION: dict[str, list[str]] = {
-    "wedding":     ["drifting rose petals", "flowing sheer silk ribbon", "softly flickering candle flames", "golden light particles"],
-    "engagement":  ["drifting rose petals", "flowing sheer silk ribbon", "softly flickering candle flames", "golden light particles"],
-    "corporate":   ["slowly drifting luminous particles", "glowing flowing light lines", "gently shifting light rays", "shimmering metallic accents"],
-    "conference":  ["slowly drifting luminous particles", "glowing flowing light lines", "gently shifting light rays", "shimmering metallic accents"],
-    "birthday":    ["drifting confetti", "curling ribbons", "floating balloons on strings", "twinkling sparkles"],
-    "baby":        ["floating soft balloons", "drifting feathers", "twinkling stars", "gently swaying ribbons"],
-    "anniversary": ["drifting petals", "flowing satin ribbon", "softly flickering candle flames", "golden light particles"],
-    "default":     ["floating light particles", "a flowing ribbon of light", "softly shimmering sparkles"],
+    "wedding":     [],
+    "engagement":  [],
+    "corporate":   [],
+    "conference":  [],
+    "birthday":    [],
+    "baby":        [],
+    "anniversary": [],
+    "default":     [],
 }
 
 
@@ -242,6 +242,8 @@ def _motion_elements(category: str, cat_rules: dict, scene_index: int, n: int = 
     if not pool:
         key = next((k for k in DEFAULT_MOTION if k in category.lower()), "default")
         pool = DEFAULT_MOTION[key]
+    if not pool:
+        return []
     start = scene_index % len(pool)  # rotate so scenes emphasise different elements
     return (pool[start:] + pool[:start])[:n]
 
@@ -608,7 +610,7 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         f"{c.get('name', 'tone')} ({c.get('hex', '#C9A84C')})"
         for c in (bible.get("colour_palette") or []) if isinstance(c, dict)
     ) or "champagne gold, ivory, soft slate"
-    typography_note = bible.get("typography_space") or "Keep a clear, low-contrast central area for text overlay."
+    typography_note = bible.get("typography_space") or "Leave one calm, low-detail area for text overlay, placed wherever suits the composition."
 
     da = inv.get("design_answers") or {}
     da_lines = []
@@ -625,11 +627,11 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         num_scenes=_num_scenes(inv),
         scene_role=role.replace("_", " ").title(),
         category_label=cat_rules.get("label", category.title()),
-        style_bible_art_medium=bible.get("art_medium", "luxury stationery illustration"),
-        style_bible_rendering_style=bible.get("rendering_style", "elegant stationery framing"),
+        style_bible_art_medium=bible.get("art_medium", "2D illustration or painting"),
+        style_bible_rendering_style=bible.get("rendering_style", "expressive, cohesive visual style"),
         style_bible_palette=palette,
-        style_bible_motifs=", ".join(bible.get("decorative_motifs") or []) or "delicate border filigree",
-        style_bible_textures=", ".join(bible.get("textures") or []) or "textured cardstock",
+        style_bible_motifs=", ".join(bible.get("decorative_motifs") or []) or "occasion-appropriate visual details",
+        style_bible_textures=", ".join(bible.get("textures") or []) or "tactile artistic surface",
         style_bible_identity=bible.get("visual_identity", "coordinated luxury stationery suite"),
         scene_purpose=scene.get("scene_purpose") or f"Scene {idx + 1}",
         scene_composition_strategy=get_scene_composition_strategy(role),

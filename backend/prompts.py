@@ -50,9 +50,11 @@ Invitation details:
 
 STYLE_BIBLE = """
 You are an art director defining ONE shared visual identity for a {category_label}
-invitation stationery suite. The artwork is flat 2D digital stationery, never a photo of a card.
+invitation suite. The artwork uses a 2D illustration or painting style, never photo-realistic
+and never a photo of a card.
 
-Fixed parameters (use exactly as given):
+Loose category starting points (inspiration only — the user's art style, feeling and
+personal touch take priority, and you should choose a fresh visual idea for each invitation):
 - Art medium: {resolved_art_medium}
 - Rendering style: {resolved_rendering_style}
 - Motifs to build on: {resolved_motifs}
@@ -60,14 +62,14 @@ Fixed parameters (use exactly as given):
 - Typography space: {resolved_typography_space}
 
 Rules:
-- Rich, layered, premium: use gradients, fine linework, metallic accents and depth.
-  Never a plain background with only a thin border and corner ornaments.
-- Choose motifs that fit this event category and these invitation details.
+- Rich, layered, expressive: use depth, atmosphere, thoughtful detail and cohesive craft.
+- Choose visuals and motifs that fit this event category and these invitation details.
   Do not add unrelated motifs (for example technology graphics for a wedding).
 - Give a coordinated 5-colour palette (name + hex) with enough contrast for text overlay.
-- Composition: calm central area for text; richer detail toward the edges and in one or
-  two focal accents; corners must not all be identical.
-- No people, no mockups, no text or logos in the artwork.
+- Composition: leave one calm, low-detail area for text wherever suits the composition
+  (not necessarily the centre).
+- No text or logos; no photographic mockups; illustrated people, silhouettes and distant
+  figures are allowed if they suit the scene.
 - User vision overrides: {user_vision}
 - User 3-question preferences (honor strongly when provided): {design_answers_note}
 - {photorealism_instruction}
@@ -98,16 +100,12 @@ THIS SCENE:
 - Direction: {visual_direction}
 {design_answers_block}
 
-MOTION-READY ELEMENTS (required):
-Show {motion_elements} clearly visible and caught mid-motion (petals mid-fall, fabric mid-flow,
-flames lit, light drifting) so a video model can continue the movement later.
-Keep these away from the text area.
-
 LAYOUT:
-- Flat 2D portrait artwork, never a photographed card, room or mockup.
-- Put the richest detail along the outer edges and in one or two focal accents.
-- {typography_space_note}
-- Vary the composition from other scenes; do not reuse the same corner ornaments.
+- 2D illustrated or painted portrait artwork, never photo-realistic and never a photographed card, room or mockup.
+- Leave one calm, low-detail area for text, placed wherever suits the composition (not necessarily the centre).
+- Text area guidance: {typography_space_note}
+- No mandatory border, frame or flowers.
+- Each scene has its own subject and composition while sharing palette and mood.
 
 Write one vivid prompt of 90 to 140 words describing only what should be visible.
 Do not list things to exclude. Output the prompt text only.
@@ -115,9 +113,9 @@ Do not list things to exclude. Output the prompt text only.
 
 # Appended by code to every image prompt (kept out of the LLM prompt on purpose).
 IMAGE_CLOSING = (
-    "Portrait 9:16. Flat 2D invitation stationery artwork. "
-    "No text, letters, numbers, words or logos. No people. "
-    "No card mockups, envelopes or tabletop photography."
+    "Portrait 9:16. 2D illustrated art, not photo-realistic. "
+    "No text, letters, numbers, words or logos. "
+    "No card mockups or envelopes."
 )
 
 
