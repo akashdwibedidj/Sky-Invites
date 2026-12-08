@@ -14,7 +14,12 @@ from typing import Any
 from openai import OpenAI
 from langsmith.wrappers import wrap_openai
 
-from config import OPENAI_TEXT_TIMEOUT_SECONDS, VISION_LLM_MODEL
+from config import (
+    OPENAI_TEXT_TIMEOUT_SECONDS,
+    SIMPLE_VIDEO_PROMPT,
+    VIDEO_PROMPT_MODE,
+    VISION_LLM_MODEL,
+)
 from prompts import ANALYZE_IMAGE, ANIMATION_NOTE_SECTION
 from storage import PROJECT_ROOT, rel, load_state, save_state
 from storage import video_path as vid_path
@@ -80,10 +85,10 @@ def _clean_plain_words(text: str, default: str) -> str:
     return t if t else default
 
 
-def format_should_move_as_strings(should_move: list[Any]) -> list[str]:
+def format_should_move_as_strings(should_move: list[Any] | None) -> list[str]:
     """Converts structured shouldMove list into string[] expected by the frontend."""
     res: list[str] = []
-    for item in should_move:
+    for item in (should_move or []):
         if isinstance(item, dict):
             obj = item.get("object", "element")
             m_type = item.get("motionType", "subtle motion")
@@ -96,7 +101,21 @@ def format_should_move_as_strings(should_move: list[Any]) -> list[str]:
     return res
 
 
-def sanitize_animation_plan(parsed: dict[str, Any], user_note: str) -> dict[str, Any]:
+def _simple_animation_plan() -> dict[str, Any]:
+    """Minimal animation plan structure used when VIDEO_PROMPT_MODE == 'simple'."""
+    return {
+        "objectsDetected": [],
+        "keepStationary": [],
+        "shouldMove": [],
+        "cameraMovement": "Static",
+        "animationMode": "simple",
+        "grokPrompt": SIMPLE_VIDEO_PROMPT,
+        "videoStatus": "idle",
+        "videoProgress": 0,
+    }
+
+
+def sanitize_animation_plan(parsed: dict[str, Any] | None, user_note: str | None = "") -> dict[str, Any]:
     """
     Validates the LLM animation plan output:
     1. shouldMove objects MUST exist in objectsDetected.
@@ -104,6 +123,8 @@ def sanitize_animation_plan(parsed: dict[str, Any], user_note: str) -> dict[str,
     3. Plain words for intensity and speed.
     4. If shouldMove is empty and camera is Static, sets videoStatus='done' and videoProgress=100.
     """
+    parsed = parsed or {}
+    user_note = user_note or ""
     raw_objects = parsed.get("objectsDetected") or []
     objects_detected = [str(o).strip() for o in raw_objects if str(o).strip()]
 
@@ -165,9 +186,22 @@ def sanitize_animation_plan(parsed: dict[str, Any], user_note: str) -> dict[str,
 def analyze_image(state: dict) -> dict:
     """
     Vision model inspects one scene image and writes structured animation plan & Grok prompt.
+    In 'simple' mode, skips the vision LLM call and returns the fixed simple prompt.
     Runs in parallel via LangGraph Send — one worker per scene.
     """
     scene = state["_current_scene"]
+    if VIDEO_PROMPT_MODE == "simple":
+        plan = _simple_animation_plan()
+        return {
+            "_video_prompt_results": [
+                {
+                    "scene_index": scene["scene_index"],
+                    "video_prompt": SIMPLE_VIDEO_PROMPT,
+                    "animation_plan": plan,
+                }
+            ],
+        }
+
     image_full_path = PROJECT_ROOT / scene["image_path"]
 
     animation_note = scene.get("animation_note", "").strip()
@@ -229,6 +263,23 @@ def analyze_one_scene(invitation_id: str, scene_index: int, animation_note: str 
     """Analyze one scene image, save rich plan in DB, and return frontend AnimationPlan."""
     st = load_state(invitation_id)
     scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
+
+    if VIDEO_PROMPT_MODE == "simple":
+        rich_plan = _simple_animation_plan()
+        scene["animation_plan"] = rich_plan
+        scene["video_prompt"] = SIMPLE_VIDEO_PROMPT
+        if animation_note is not None:
+            scene["animation_note"] = animation_note
+        st["scenes"] = [
+            scene if s["scene_index"] == scene_index else s
+            for s in st["scenes"]
+        ]
+        save_state(invitation_id, st)
+
+        frontend_plan = dict(rich_plan)
+        frontend_plan["shouldMove"] = []
+        return frontend_plan
+
     image_full_path = PROJECT_ROOT / scene["image_path"]
 
     note = (animation_note if animation_note is not None else scene.get("animation_note", "")).strip()
@@ -277,31 +328,36 @@ def analyze_one_scene(invitation_id: str, scene_index: int, animation_note: str 
 def generate_video_scene(state: dict) -> dict:
     """
     Sends image + video_prompt to Grok, waits for the clip, saves it.
-    If shouldMove is empty and camera is Static, Grok is NOT called.
+    In 'analyzed' mode, if shouldMove is empty and camera is Static, Grok is NOT called.
+    In 'simple' mode, always calls Grok with SIMPLE_VIDEO_PROMPT.
     """
     scene = state["_current_scene"]
     invitation_id = state["invitation_id"]
     idx = scene["scene_index"]
 
-    plan = scene.get("animation_plan") or {}
-    should_move = plan.get("shouldMove") or []
-    camera_movement = plan.get("cameraMovement") or "Static"
+    if VIDEO_PROMPT_MODE == "simple":
+        video_prompt = SIMPLE_VIDEO_PROMPT
+    else:
+        plan = scene.get("animation_plan") or {}
+        should_move = plan.get("shouldMove") or []
+        camera_movement = plan.get("cameraMovement") or "Static"
 
-    # Rule 1: If shouldMove is empty and camera is Static, do NOT call Grok.
-    if len(should_move) == 0 and camera_movement == "Static":
-        logger.info(f"[{invitation_id}] Scene {idx} has no movable objects and static camera; skipping Grok call.")
-        return {
-            "_video_path_results": [
-                {"scene_index": idx, "video_path": None}
-            ],
-        }
+        # Rule 1: If shouldMove is empty and camera is Static, do NOT call Grok.
+        if len(should_move) == 0 and camera_movement == "Static":
+            logger.info(f"[{invitation_id}] Scene {idx} has no movable objects and static camera; skipping Grok call.")
+            return {
+                "_video_path_results": [
+                    {"scene_index": idx, "video_path": None}
+                ],
+            }
+        video_prompt = scene["video_prompt"]
 
     image_full_path = PROJECT_ROOT / scene["image_path"]
     output_path = vid_path(invitation_id, idx)
 
     grok.generate_video(
         image_path=image_full_path,
-        video_prompt=scene["video_prompt"],
+        video_prompt=video_prompt,
         output_path=output_path,
     )
 
@@ -330,32 +386,39 @@ def collect_videos(state: dict) -> dict:
 def generate_video_for_scene(invitation_id: str, scene_index: int) -> str:
     """
     Generate video for a single scene via Grok and save result.
-    If shouldMove is empty and camera is Static, do NOT call Grok; mark done immediately.
+    In 'analyzed' mode, if shouldMove is empty and camera is Static, do NOT call Grok; mark done immediately.
+    In 'simple' mode, skip vision analysis and send SIMPLE_VIDEO_PROMPT directly to Grok.
     """
     st = load_state(invitation_id)
     scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
 
-    # 1. Ensure scene has been analyzed first! If not, run vision analysis.
-    if not scene.get("animation_plan") or not scene.get("video_prompt"):
-        logger.info(f"[{invitation_id}] Scene {scene_index} has no animation plan; running vision analysis first...")
-        analyze_one_scene(invitation_id, scene_index, scene.get("animation_note"))
-        st = load_state(invitation_id)
-        scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
+    if VIDEO_PROMPT_MODE == "simple":
+        video_prompt = SIMPLE_VIDEO_PROMPT
+        scene["video_prompt"] = video_prompt
+    else:
+        # 1. Ensure scene has been analyzed first! If not, run vision analysis.
+        if not scene.get("animation_plan") or not scene.get("video_prompt"):
+            logger.info(f"[{invitation_id}] Scene {scene_index} has no animation plan; running vision analysis first...")
+            analyze_one_scene(invitation_id, scene_index, scene.get("animation_note"))
+            st = load_state(invitation_id)
+            scene = next(s for s in st["scenes"] if s["scene_index"] == scene_index)
 
-    plan = scene.get("animation_plan") or {}
-    should_move = plan.get("shouldMove") or []
-    camera_movement = plan.get("cameraMovement") or "Static"
+        plan = scene.get("animation_plan") or {}
+        should_move = plan.get("shouldMove") or []
+        camera_movement = plan.get("cameraMovement") or "Static"
 
-    # Rule 1: If shouldMove is empty and camera is Static, do NOT call Grok.
-    if len(should_move) == 0 and camera_movement == "Static":
-        logger.info(f"[{invitation_id}] Scene {scene_index} has no movable objects and static camera; skipping Grok call.")
-        scene["video_path"] = None
-        if not scene.get("animation_plan"):
-            scene["animation_plan"] = {}
-        scene["animation_plan"]["videoStatus"] = "done"
-        scene["animation_plan"]["videoProgress"] = 100
-        save_state(invitation_id, st)
-        return ""
+        # Rule 1: If shouldMove is empty and camera is Static, do NOT call Grok.
+        if len(should_move) == 0 and camera_movement == "Static":
+            logger.info(f"[{invitation_id}] Scene {scene_index} has no movable objects and static camera; skipping Grok call.")
+            scene["video_path"] = None
+            if not scene.get("animation_plan"):
+                scene["animation_plan"] = {}
+            scene["animation_plan"]["videoStatus"] = "done"
+            scene["animation_plan"]["videoProgress"] = 100
+            save_state(invitation_id, st)
+            return ""
+
+        video_prompt = scene["video_prompt"]
 
     image_full_path = PROJECT_ROOT / scene["image_path"]
     output_path = vid_path(invitation_id, scene_index)
@@ -369,7 +432,7 @@ def generate_video_for_scene(invitation_id: str, scene_index: int) -> str:
     try:
         grok.generate_video(
             image_path=image_full_path,
-            video_prompt=scene["video_prompt"],
+            video_prompt=video_prompt,
             output_path=output_path,
         )
         relative_vid = rel(output_path)

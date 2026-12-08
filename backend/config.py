@@ -2,6 +2,7 @@
 # config.py  –  All model names, category rules, style defaults, and constants.
 # Edit here; never hardcode these values anywhere else.
 # ─────────────────────────────────────────────────────────────────────────────
+import os
 from typing import Any
 
 # ── LLM models ───────────────────────────────────────────────────────────────
@@ -21,6 +22,13 @@ IMAGE_QUALITY = "medium"            # "low" | "medium" | "high"
 VIDEO_MODEL = "grok-imagine-video-1.5-lite"
 VIDEO_DURATION = 2                  # seconds  (1–15)
 VIDEO_RESOLUTION = "480p"          # "480p" | "720p" | "1080p"
+_raw_video_prompt_mode = os.environ.get("VIDEO_PROMPT_MODE", "analyzed").strip().lower()
+VIDEO_PROMPT_MODE = _raw_video_prompt_mode if _raw_video_prompt_mode in ("analyzed", "simple") else "analyzed"
+SIMPLE_VIDEO_PROMPT = (
+    "This is a 2D illustrated invitation image. Create a video of it where the image comes alive. "
+    "Text will be added later in the blank space, so keep that area calm. Keep the camera still. "
+    "Movements of the elements should be natural, gentle and slow, nothing fast."
+)
 
 # ── Generation limits (per scene/card) ────────────────────────────────────────
 MAX_IMAGE_GENERATIONS_PER_SCENE = 2  # 1 initial generation + 1 regeneration
