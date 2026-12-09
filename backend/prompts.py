@@ -46,6 +46,23 @@ Invitation details:
 """.strip()
 
 
+AI_SCENE_PLAN = """
+You are the designer of an Indian-style event invitation. You get the customer's details, the number of scenes they chose ({num_scenes}), their theme, and 3 design answers.
+
+Each scene is its own invitation page with its own idea and composition, fitting the function it shows. Divide the functions across exactly {num_scenes} scenes (scene_index 0 to {max_scene_index}) the way real Indian invitations flow (for a wedding: introduction, bride and groom, then functions such as haldi, mehendi, sangeet, wedding, reception, then venue and closing; adapt naturally for other event types).
+
+- With 1 scene, put every detail the customer gave into it with clear hierarchy.
+- With more scenes, divide the details intelligently across the scenes.
+- Decide the text of each scene yourself: which names to show, whether to use first names only, whether to join with & or 'and', how to phrase parents' lines, and which venue is the main one vs secondary.
+- Copy names, dates, times and venues exactly as the customer typed them. Never invent facts. Do not repeat a fact without reason.
+- If there are fewer details than scenes, make a mostly visual scene instead of filler.
+- For each scene also write visual_direction: a vivid 2-3 sentence creative idea (subject, setting, mood, composition) that is clearly different from the other scenes while sharing one palette and mood (no text in the artwork).
+
+Customer details, theme and design answers:
+{invitation_json}
+""".strip()
+
+
 # ── Graph 1 · style_bible ─────────────────────────────────────────────────────
 
 STYLE_BIBLE = """
@@ -98,7 +115,7 @@ THIS SCENE:
 - Purpose: {scene_purpose}
 - Composition: {scene_composition_strategy}
 - Direction: {visual_direction}
-{design_answers_block}
+{design_answers_block}{other_scenes_block}
 
 LAYOUT:
 - 2D illustrated or painted portrait artwork, never photo-realistic and never a photographed card, room or mockup.

@@ -48,6 +48,10 @@ def _payload(state: Graph1State, scene: dict) -> dict:
         "input": state["input"],
         "style_bible": state.get("style_bible"),
         "_current_scene": scene,
+        "all_scenes": [
+            {"scene_index": s.get("scene_index"), "visual_direction": s.get("visual_direction")}
+            for s in (state.get("scenes") or [])
+        ],
     }
 
 

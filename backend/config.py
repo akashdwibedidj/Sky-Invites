@@ -12,6 +12,12 @@ TEXT_LLM_MODEL = "gpt-6-luna"
 # Used for layout_text and analyze_image (vision)
 VISION_LLM_MODEL = "gpt-6-luna"
 
+# Used for AI scene planner (when SCENE_PLANNER_MODE == "ai")
+_raw_scene_planner_mode = os.environ.get("SCENE_PLANNER_MODE", "classic").strip().lower()
+SCENE_PLANNER_MODE = _raw_scene_planner_mode if _raw_scene_planner_mode in ("ai", "classic") else "classic"
+PLANNER_LLM_MODEL = "gpt-6.1-terra"
+PLANNER_REASONING_EFFORT = os.environ.get("PLANNER_REASONING_EFFORT", "medium").strip().lower() or "medium"
+
 # ── Image generation ──────────────────────────────────────────────────────────
 IMAGE_MODEL = "gpt-image-2.5-flare"
 IMAGE_SIZE = "1152x2048"            # Native 9:16 for generation (9×128 × 16×128)
@@ -20,7 +26,7 @@ IMAGE_QUALITY = "medium"            # "low" | "medium" | "high"
 
 # ── Video generation ──────────────────────────────────────────────────────────
 VIDEO_MODEL = "grok-imagine-video-1.5-lite"
-VIDEO_DURATION = 2                  # seconds  (1–15)
+VIDEO_DURATION = 5                  # seconds  (1–15)
 VIDEO_RESOLUTION = "480p"          # "480p" | "720p" | "1080p"
 _raw_video_prompt_mode = os.environ.get("VIDEO_PROMPT_MODE", "analyzed").strip().lower()
 VIDEO_PROMPT_MODE = _raw_video_prompt_mode if _raw_video_prompt_mode in ("analyzed", "simple") else "analyzed"

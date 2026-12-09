@@ -33,6 +33,9 @@ from PIL import Image, ImageStat
 
 from config import (
     TEXT_LLM_MODEL,
+    PLANNER_LLM_MODEL,
+    PLANNER_REASONING_EFFORT,
+    SCENE_PLANNER_MODE,
     IMAGE_MODEL,
     IMAGE_SIZE,
     IMAGE_FINAL_SIZE,
@@ -46,7 +49,7 @@ from config import (
     resolve_style_hierarchy,
     get_scene_composition_strategy,
 )
-from prompts import SPLIT_SCENES, STYLE_BIBLE, BUILD_PROMPT, IMAGE_CLOSING
+from prompts import SPLIT_SCENES, AI_SCENE_PLAN, STYLE_BIBLE, BUILD_PROMPT, IMAGE_CLOSING
 from storage import image_path as img_path, rel, load_state, save_state
 
 logger = logging.getLogger("graph1.nodes")
@@ -142,6 +145,59 @@ def _llm_json(prompt: str, name: str, schema: dict) -> dict:
         logger.warning("Structured output failed for %s (%s); falling back to plain JSON", name, exc)
         raw = _llm(prompt + "\n\nReturn ONLY valid JSON matching this JSON schema:\n" + json.dumps(schema))
         return _parse_json(raw)
+
+
+def _planner_llm_json(prompt: str, name: str, schema: dict) -> tuple[dict, bool]:
+    """
+    Planner structured-output call using PLANNER_LLM_MODEL and reasoning effort.
+    If the model rejects the reasoning parameter, retries once without it.
+    Falls back to plain-text JSON if structured output fails.
+    Returns (parsed_dict, reasoning_used).
+    """
+    reasoning_used = True
+
+    def _call_structured(use_reasoning: bool) -> dict:
+        kwargs: dict[str, Any] = {
+            "model": PLANNER_LLM_MODEL,
+            "input": _text_input(prompt),
+            "text": {"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}},
+            "timeout": OPENAI_TEXT_TIMEOUT_SECONDS,
+        }
+        if use_reasoning:
+            kwargs["reasoning"] = {"effort": PLANNER_REASONING_EFFORT}
+        resp = _client.responses.create(**kwargs)
+        return json.loads(resp.output_text)
+
+    def _call_plain(use_reasoning: bool) -> dict:
+        plain_prompt = prompt + "\n\nReturn ONLY valid JSON matching this JSON schema:\n" + json.dumps(schema)
+        kwargs: dict[str, Any] = {
+            "model": PLANNER_LLM_MODEL,
+            "input": _text_input(plain_prompt),
+            "timeout": OPENAI_TEXT_TIMEOUT_SECONDS,
+        }
+        if use_reasoning:
+            kwargs["reasoning"] = {"effort": PLANNER_REASONING_EFFORT}
+        resp = _client.responses.create(**kwargs)
+        return _parse_json(resp.output_text.strip())
+
+    try:
+        try:
+            return _retry(lambda: _call_structured(True)), True
+        except BadRequestError as exc:
+            if "reasoning" in str(exc).lower():
+                logger.info("Planner model %s rejected reasoning parameter (%s); retrying without reasoning", PLANNER_LLM_MODEL, exc)
+                reasoning_used = False
+                return _retry(lambda: _call_structured(False)), False
+            raise
+    except Exception as exc:
+        logger.warning("Planner structured output failed for %s (%s); falling back to plain JSON", name, exc)
+        try:
+            return _retry(lambda: _call_plain(reasoning_used)), reasoning_used
+        except BadRequestError as exc2:
+            if reasoning_used and "reasoning" in str(exc2).lower():
+                logger.info("Planner model %s rejected reasoning parameter in plain fallback (%s); retrying without reasoning", PLANNER_LLM_MODEL, exc2)
+                return _retry(lambda: _call_plain(False)), False
+            raise
 
 
 # ── Image generation ──────────────────────────────────────────────────────────
@@ -500,7 +556,91 @@ def _validate_and_sanitize_scenes(raw_scenes: list[dict[str, Any]], num_scenes: 
     return scenes
 
 
-def split_scenes(state: dict) -> dict:
+def _light_validate_scenes_ai(raw_scenes: Any, num_scenes: int) -> tuple[list[dict[str, Any]], bool]:
+    """
+    Structural validation only for AI scene planner output:
+    - exact scene count
+    - scene_index 0..N-1
+    - fill missing required fields with plain defaults without overwriting or dropping AI text
+    Returns (scenes, count_ok).
+    """
+    if not isinstance(raw_scenes, list) or len(raw_scenes) != num_scenes:
+        return [], False
+
+    scenes: list[dict[str, Any]] = []
+    for idx in range(num_scenes):
+        raw = raw_scenes[idx] if isinstance(raw_scenes[idx], dict) else {}
+        sc = dict(raw)
+        sc["scene_index"] = idx
+        sc["scene_role"] = str(sc.get("scene_role") or _default_role(idx, num_scenes)).strip().lower()
+        sc["scene_purpose"] = sc.get("scene_purpose") or f"Scene {idx + 1}"
+        sc["visual_direction"] = sc.get("visual_direction") or "Luxury stationery backdrop with gentle negative space"
+
+        td = sc.get("text_data") if isinstance(sc.get("text_data"), dict) else {}
+        s = lambda k: str(td.get(k) or "").strip()  # noqa: E731
+        sc["text_data"] = {
+            "kicker": s("kicker"),
+            "heading": s("heading"),
+            "subheading": s("subheading"),
+            "body_lines": [str(b).strip() for b in (td.get("body_lines") or []) if str(b).strip()],
+            "details": [str(d).strip() for d in (td.get("details") or []) if str(d).strip()],
+            "date": s("date"),
+            "time": s("time"),
+            "venue": s("venue"),
+            "footer": s("footer"),
+        }
+        scenes.append(sc)
+
+    return scenes, True
+
+
+def plan_scenes_ai(state: dict) -> dict:
+    inv = state["input"]
+    num_scenes = _num_scenes(inv)
+    prompt = AI_SCENE_PLAN.format(
+        num_scenes=num_scenes,
+        max_scene_index=num_scenes - 1,
+        invitation_json=json.dumps(inv, indent=2, default=str),
+    )
+
+    reasoning_used = False
+    retry_used = False
+    scenes: list[dict[str, Any]] = []
+    count_ok = False
+    last_err: Exception | None = None
+
+    for attempt in range(2):
+        if attempt == 1:
+            retry_used = True
+        try:
+            res, reasoning_used = _planner_llm_json(prompt, "scene_plan", SCENES_SCHEMA)
+            raw_scenes = res.get("scenes") if isinstance(res, dict) else None
+            scenes, count_ok = _light_validate_scenes_ai(raw_scenes, num_scenes)
+            if count_ok:
+                last_err = None
+                break
+            last_err = ValueError(f"Expected {num_scenes} scenes, got {len(raw_scenes) if isinstance(raw_scenes, list) else type(raw_scenes).__name__}")
+        except Exception as exc:
+            last_err = exc
+
+    if not count_ok:
+        logger.warning(
+            "AI scene planner failed (%s); falling back to classic split_scenes (model=%s, reasoning_used=%s, retry_used=%s, fallback_used=True)",
+            last_err, PLANNER_LLM_MODEL, reasoning_used, retry_used,
+        )
+        return _split_scenes_classic(state)
+
+    logger.info(
+        "AI scene planner succeeded (model=%s, reasoning_used=%s, retry_used=%s, fallback_used=False)",
+        PLANNER_LLM_MODEL, reasoning_used, retry_used,
+    )
+    st = load_state(state["invitation_id"])
+    st["scenes"] = scenes
+    save_state(state["invitation_id"], st)
+    return {"scenes": scenes}
+
+
+def _split_scenes_classic(state: dict) -> dict:
     inv = state["input"]
     category = normalize_category(inv.get("invitation_type"))
     cat_rules = get_category_rules(category)
@@ -535,6 +675,12 @@ def split_scenes(state: dict) -> dict:
     st["scenes"] = scenes
     save_state(state["invitation_id"], st)
     return {"scenes": scenes}
+
+
+def split_scenes(state: dict) -> dict:
+    if SCENE_PLANNER_MODE == "ai":
+        return plan_scenes_ai(state)
+    return _split_scenes_classic(state)
 
 
 # ── Node 2: style_bible ───────────────────────────────────────────────────────
@@ -598,7 +744,7 @@ def style_bible(state: dict) -> dict:
 
 # ── Node 3: build_prompt_scene (parallel worker, called via Send) ─────────────
 
-def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[str, Any]) -> tuple[str, list[str]]:
+def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[str, Any], all_scenes: list[dict[str, Any]] | None = None) -> tuple[str, list[str]]:
     """LLM writes the scene description; code appends the fixed closing. Returns (prompt, motion_elements)."""
     category = normalize_category(inv.get("invitation_type"))
     cat_rules = get_category_rules(category)
@@ -622,6 +768,18 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         da_lines.append(f"- Personal Touch (include as a visible element where it fits): {da['personalTouch']}")
     design_answers_block = ("\nUSER PREFERENCES:\n" + "\n".join(da_lines) + "\n") if da_lines else ""
 
+    other_scenes_block = ""
+    if all_scenes and len(all_scenes) > 1:
+        summaries = [
+            f"Scene {s.get('scene_index', i) + 1}: {str(s.get('visual_direction') or '').strip()[:120]}"
+            for i, s in enumerate(all_scenes)
+        ]
+        other_scenes_block = (
+            "\nOTHER SCENES IN THIS INVITATION:\n"
+            + "\n".join(f"- {line}" for line in summaries)
+            + "\nOther scenes in this invitation look like this; make this scene's composition and subject clearly different from them while keeping the shared palette and mood.\n"
+        )
+
     llm_prompt = BUILD_PROMPT.format(
         scene_number=idx + 1,
         num_scenes=_num_scenes(inv),
@@ -637,6 +795,7 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         scene_composition_strategy=get_scene_composition_strategy(role),
         visual_direction=scene.get("visual_direction") or "stationery background artwork",
         design_answers_block=design_answers_block,
+        other_scenes_block=other_scenes_block,
         motion_elements=", ".join(motion),
         typography_space_note=typography_note,
     )
@@ -647,7 +806,7 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
 def build_prompt_scene(state: dict) -> dict:
     """Builds the image prompt for one scene. Runs in parallel via Send."""
     scene, inv, bible = state["_current_scene"], state["input"], state.get("style_bible") or {}
-    image_prompt, motion = _build_image_prompt(scene, inv, bible)
+    image_prompt, motion = _build_image_prompt(scene, inv, bible, all_scenes=state.get("all_scenes"))
     return {"_prompt_results": [{
         "scene_index": scene["scene_index"],
         "image_prompt": image_prompt,
