@@ -36,6 +36,8 @@ from config import (
     PLANNER_LLM_MODEL,
     PLANNER_REASONING_EFFORT,
     SCENE_PLANNER_MODE,
+    SCAN_LLM_MODEL,
+    SCAN_REASONING_EFFORT,
     IMAGE_MODEL,
     IMAGE_SIZE,
     IMAGE_FINAL_SIZE,
@@ -49,7 +51,7 @@ from config import (
     resolve_style_hierarchy,
     get_scene_composition_strategy,
 )
-from prompts import SPLIT_SCENES, AI_SCENE_PLAN, STYLE_BIBLE, BUILD_PROMPT, IMAGE_CLOSING
+from prompts import SPLIT_SCENES, AI_SCENE_PLAN, STYLE_BIBLE, BUILD_PROMPT, IMAGE_CLOSING, SCAN_AND_LAYOUT
 from storage import image_path as img_path, rel, load_state, save_state
 
 logger = logging.getLogger("graph1.nodes")
@@ -71,19 +73,38 @@ def _obj(**props) -> dict:
 
 _STR = {"type": "string"}
 _STRS = {"type": "array", "items": _STR}
+_NUM = {"type": "number"}
+_INT = {"type": "integer"}
+_BOOL = {"type": "boolean"}
 
 TEXT_DATA_SCHEMA = _obj(
     kicker=_STR, heading=_STR, subheading=_STR, body_lines=_STRS, details=_STRS,
     date=_STR, time=_STR, venue=_STR, footer=_STR,
 )
+TEXT_BLOCK_SCHEMA = _obj(
+    text=_STR, importance=_INT, note=_STR,
+)
 SCENES_SCHEMA = _obj(scenes={"type": "array", "items": _obj(
     scene_index={"type": "integer"}, scene_role=_STR, scene_purpose=_STR,
-    visual_direction=_STR, text_data=TEXT_DATA_SCHEMA,
+    visual_direction=_STR, text_blocks={"type": "array", "items": TEXT_BLOCK_SCHEMA},
 )})
 BIBLE_SCHEMA = _obj(
     visual_identity=_STR, art_medium=_STR, rendering_style=_STR,
     colour_palette={"type": "array", "items": _obj(name=_STR, hex=_STR)},
     decorative_motifs=_STRS, textures=_STRS, composition_rules=_STR, typography_space=_STR,
+)
+SCAN_LAYOUT_SCHEMA = _obj(
+    description=_STR,
+    regions={"type": "array", "items": _obj(
+        id=_STR, x=_NUM, y=_NUM, w=_NUM, h=_NUM, background=_STR, text_color=_STR,
+    )},
+    motion_candidates={"type": "array", "items": _obj(
+        element=_STR, x=_NUM, y=_NUM, w=_NUM, h=_NUM,
+    )},
+    lines={"type": "array", "items": _obj(
+        line_index=_INT, region_id=_STR, size_pct=_NUM, alignment=_STR,
+        color=_STR, weight=_INT, uppercase=_BOOL,
+    )},
 )
 
 
@@ -166,6 +187,10 @@ def _planner_llm_json(prompt: str, name: str, schema: dict) -> tuple[dict, bool]
         if use_reasoning:
             kwargs["reasoning"] = {"effort": PLANNER_REASONING_EFFORT}
         resp = _client.responses.create(**kwargs)
+        usage = getattr(resp, "usage", None)
+        details = getattr(usage, "output_tokens_details", None) if usage else None
+        reasoning_tokens = getattr(details, "reasoning_tokens", None) if details else None
+        logger.info("Planner usage (name=%s, reasoning_tokens=%s)", name, reasoning_tokens)
         return json.loads(resp.output_text)
 
     def _call_plain(use_reasoning: bool) -> dict:
@@ -178,6 +203,10 @@ def _planner_llm_json(prompt: str, name: str, schema: dict) -> tuple[dict, bool]
         if use_reasoning:
             kwargs["reasoning"] = {"effort": PLANNER_REASONING_EFFORT}
         resp = _client.responses.create(**kwargs)
+        usage = getattr(resp, "usage", None)
+        details = getattr(usage, "output_tokens_details", None) if usage else None
+        reasoning_tokens = getattr(details, "reasoning_tokens", None) if details else None
+        logger.info("Planner usage (name=%s, reasoning_tokens=%s)", name, reasoning_tokens)
         return _parse_json(resp.output_text.strip())
 
     try:
@@ -198,6 +227,94 @@ def _planner_llm_json(prompt: str, name: str, schema: dict) -> tuple[dict, bool]
                 logger.info("Planner model %s rejected reasoning parameter in plain fallback (%s); retrying without reasoning", PLANNER_LLM_MODEL, exc2)
                 return _retry(lambda: _call_plain(False)), False
             raise
+
+
+def _downscale_image_b64(image_file: Path, target_width: int = 768) -> tuple[str, str]:
+    """Downscale image to ~target_width px wide as JPEG base64 to save vision tokens."""
+    with Image.open(image_file) as im:
+        img = im.convert("RGB")
+        if img.width > target_width:
+            target_h = max(1, round(img.height * (target_width / float(img.width))))
+            img = img.resize((target_width, target_h), Image.Resampling.LANCZOS)
+        buf = BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+    return base64.b64encode(buf.getvalue()).decode("utf-8"), "image/jpeg"
+
+
+def _scan_llm_json(prompt: str, image_b64: str, mime: str, schema: dict) -> tuple[dict, bool, bool]:
+    """
+    Vision + structured-output call for scan_image_scene using SCAN_LLM_MODEL and SCAN_REASONING_EFFORT.
+    If the model rejects the reasoning parameter, retries once without it.
+    If the call errors, times out, or returns unparseable JSON, retries once before raising.
+    Returns (parsed_dict, reasoning_used, retry_used).
+    """
+    reasoning_used = bool(SCAN_REASONING_EFFORT)
+
+    def _make_call(use_reasoning: bool, structured: bool) -> dict:
+        text_part = (
+            prompt
+            if structured
+            else prompt + "\n\nReturn ONLY valid JSON matching this JSON schema:\n" + json.dumps(schema)
+        )
+        kwargs: dict[str, Any] = {
+            "model": SCAN_LLM_MODEL,
+            "input": [{
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": text_part},
+                    {"type": "input_image", "image_url": f"data:{mime};base64,{image_b64}"},
+                ],
+            }],
+            "timeout": OPENAI_TEXT_TIMEOUT_SECONDS,
+        }
+        if structured:
+            kwargs["text"] = {
+                "format": {"type": "json_schema", "name": "image_scan_layout", "schema": schema, "strict": True}
+            }
+        if use_reasoning:
+            kwargs["reasoning"] = {"effort": SCAN_REASONING_EFFORT}
+        resp = _client.responses.create(**kwargs)
+        raw_text = (resp.output_text or "").strip()
+        return json.loads(raw_text) if structured else _parse_json(raw_text)
+
+    last_err: Exception | None = None
+    for attempt in range(2):
+        try:
+            try:
+                parsed = _make_call(reasoning_used, structured=True)
+            except BadRequestError as exc:
+                if reasoning_used and "reasoning" in str(exc).lower():
+                    logger.info(
+                        "Scan model %s rejected reasoning parameter (%s); retrying without reasoning",
+                        SCAN_LLM_MODEL, exc,
+                    )
+                    reasoning_used = False
+                    parsed = _make_call(False, structured=True)
+                else:
+                    logger.warning(
+                        "Scan structured output rejected (%s); falling back to plain JSON", exc
+                    )
+                    try:
+                        parsed = _make_call(reasoning_used, structured=False)
+                    except BadRequestError as exc2:
+                        if reasoning_used and "reasoning" in str(exc2).lower():
+                            logger.info(
+                                "Scan model %s rejected reasoning parameter in plain fallback (%s); retrying without reasoning",
+                                SCAN_LLM_MODEL, exc2,
+                            )
+                            reasoning_used = False
+                            parsed = _make_call(False, structured=False)
+                        else:
+                            raise
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), list) or not isinstance(parsed.get("lines"), list):
+                raise ValueError("Scan JSON missing required 'regions' or 'lines' lists")
+            return parsed, reasoning_used, attempt == 1
+        except Exception as exc:
+            last_err = exc
+            if attempt == 0:
+                logger.warning("Scan call attempt 1 failed (%s); retrying once", exc)
+    assert last_err is not None
+    raise last_err
 
 
 # ── Image generation ──────────────────────────────────────────────────────────
@@ -317,6 +434,25 @@ def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> l
 
     lines: list[dict[str, str]] = []
 
+    if isinstance(text_data.get("text_blocks"), list):
+        blocks = [b for b in text_data["text_blocks"] if isinstance(b, dict) and str(b.get("text") or "").strip()]
+        if not blocks:
+            return lines
+        min_imp = min(int(b.get("importance", 3)) for b in blocks)
+        last_min_idx = max(i for i, b in enumerate(blocks) if int(b.get("importance", 3)) == min_imp)
+        for i, b in enumerate(blocks):
+            imp = int(b.get("importance", 3))
+            if i == last_min_idx and (len(blocks) > 1 or imp < 5):
+                role = "footer"
+            elif imp >= 5:
+                role = "heading"
+            elif imp == 4:
+                role = "subheading"
+            else:
+                role = "detail"
+            lines.append({"id": f"l-{scene_index}-b-{i}", "role": role, "text": str(b["text"]).strip()})
+        return lines
+
     if "headline" in text_data and "heading" not in text_data:
         headline = str(text_data.get("headline") or "").strip()
         if headline:
@@ -357,19 +493,23 @@ def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> l
     return lines
 
 
+def _scene_lines(scene: dict[str, Any]) -> list[dict[str, str]]:
+    """Deterministic text lines for a scene, adding a fallback heading for non-visual scenes."""
+    scene_idx = scene.get("scene_index", 0)
+    lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_idx)
+    if not lines and not str(scene.get("scene_role", "")).startswith("visual"):
+        purpose = scene.get("scene_purpose") or "Celebration"
+        lines = [{"id": f"l-{scene_idx}-heading", "role": "heading", "text": purpose}]
+    return lines
+
+
 def build_text_layer(
     scene: dict[str, Any],
     inv_input: dict[str, Any],
     layout_params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Builds the frontend TextLayer. Lines are deterministic; placement/colour come from _pick_layout."""
-    scene_idx = scene.get("scene_index", 0)
-    lines = build_lines_from_text_data(scene.get("text_data") or {}, scene_idx)
-
-    # Fallback heading, except for intentional visual-only scenes.
-    if not lines and not str(scene.get("scene_role", "")).startswith("visual"):
-        purpose = scene.get("scene_purpose") or "Celebration"
-        lines = [{"id": f"l-{scene_idx}-heading", "role": "heading", "text": purpose}]
+    lines = _scene_lines(scene)
 
     lp = layout_params or {}
     placement = lp.get("placement") if lp.get("placement") in ("top", "center", "bottom") else "center"
@@ -576,30 +716,79 @@ def _light_validate_scenes_ai(raw_scenes: Any, num_scenes: int) -> tuple[list[di
         sc["scene_purpose"] = sc.get("scene_purpose") or f"Scene {idx + 1}"
         sc["visual_direction"] = sc.get("visual_direction") or "Luxury stationery backdrop with gentle negative space"
 
-        td = sc.get("text_data") if isinstance(sc.get("text_data"), dict) else {}
-        s = lambda k: str(td.get(k) or "").strip()  # noqa: E731
+        raw_blocks = sc.get("text_blocks") if isinstance(sc.get("text_blocks"), list) else []
+        clean_blocks: list[dict[str, Any]] = []
+        for blk in raw_blocks:
+            if not isinstance(blk, dict):
+                continue
+            txt = str(blk.get("text") or "").strip()
+            if not txt:
+                continue
+            try:
+                imp = int(blk.get("importance", 3))
+            except (TypeError, ValueError):
+                imp = 3
+            imp = max(1, min(5, imp))
+            note = str(blk.get("note") or "").strip()
+            clean_blocks.append({"text": txt, "importance": imp, "note": note})
+
+        heading = ""
+        subheading = ""
+        details: list[str] = []
+        footer = ""
+        if clean_blocks:
+            min_imp = min(b["importance"] for b in clean_blocks)
+            last_min_idx = max(i for i, b in enumerate(clean_blocks) if b["importance"] == min_imp)
+            for i, b in enumerate(clean_blocks):
+                if i == last_min_idx and (len(clean_blocks) > 1 or b["importance"] < 5):
+                    footer = b["text"]
+                elif b["importance"] >= 5 and not heading:
+                    heading = b["text"]
+                elif b["importance"] == 4 and not subheading:
+                    subheading = b["text"]
+                else:
+                    details.append(b["text"])
+
+        sc["text_blocks"] = clean_blocks
         sc["text_data"] = {
-            "kicker": s("kicker"),
-            "heading": s("heading"),
-            "subheading": s("subheading"),
-            "body_lines": [str(b).strip() for b in (td.get("body_lines") or []) if str(b).strip()],
-            "details": [str(d).strip() for d in (td.get("details") or []) if str(d).strip()],
-            "date": s("date"),
-            "time": s("time"),
-            "venue": s("venue"),
-            "footer": s("footer"),
+            "text_blocks": clean_blocks,
+            "kicker": "",
+            "heading": heading,
+            "subheading": subheading,
+            "body_lines": [],
+            "details": details,
+            "date": "",
+            "time": "",
+            "venue": "",
+            "footer": footer,
         }
         scenes.append(sc)
 
     return scenes, True
 
 
+def _load_invite_examples(category: str, num_scenes: int) -> str:
+    examples_dir = Path(__file__).resolve().parent.parent / "invite_examples"
+    for candidate in (examples_dir / f"{category}_{num_scenes}pages.md", examples_dir / f"{category}.md"):
+        if candidate.is_file():
+            content = candidate.read_text(encoding="utf-8").strip()
+            if content:
+                return (
+                    "Real invitation examples: learn the structure, tone and wording; "
+                    "adapt names, functions and language to this customer; do not copy blindly.\n\n"
+                    f"{content}\n\n"
+                )
+    return ""
+
+
 def plan_scenes_ai(state: dict) -> dict:
     inv = state["input"]
     num_scenes = _num_scenes(inv)
+    category = normalize_category(inv.get("invitation_type"))
     prompt = AI_SCENE_PLAN.format(
         num_scenes=num_scenes,
         max_scene_index=num_scenes - 1,
+        examples_block=_load_invite_examples(category, num_scenes),
         invitation_json=json.dumps(inv, indent=2, default=str),
     )
 
@@ -790,7 +979,7 @@ def _build_image_prompt(scene: dict[str, Any], inv: dict[str, Any], bible: dict[
         style_bible_palette=palette,
         style_bible_motifs=", ".join(bible.get("decorative_motifs") or []) or "occasion-appropriate visual details",
         style_bible_textures=", ".join(bible.get("textures") or []) or "tactile artistic surface",
-        style_bible_identity=bible.get("visual_identity", "coordinated luxury stationery suite"),
+        style_bible_identity=bible.get("visual_identity", "a full-page illustrated scene for a wedding/event invitation"),
         scene_purpose=scene.get("scene_purpose") or f"Scene {idx + 1}",
         scene_composition_strategy=get_scene_composition_strategy(role),
         visual_direction=scene.get("visual_direction") or "stationery background artwork",
@@ -883,20 +1072,468 @@ def collect_images(state: dict) -> dict:
     return {"scenes": updated}
 
 
-# ── Node 5: layout_text (computed in code) ────────────────────────────────────
+_ROLE_SIZE_DEFAULTS: dict[str, float] = {
+    "kicker": 3.0,
+    "heading": 7.0,
+    "title": 7.0,
+    "subheading": 4.5,
+    "detail": 3.6,
+    "footer": 3.0,
+}
+
+_ROLE_SPACING_DEFAULTS: dict[str, tuple[float, float]] = {
+    "kicker": (1.2, 0.16),
+    "heading": (1.16, 0.0),
+    "title": (1.16, 0.0),
+    "subheading": (1.32, 0.0),
+    "footer": (1.2, 0.06),
+    "detail": (1.4, 0.0),
+}
+
+_REGION_BUSY_RATIO = 1.6
+_MIN_SHRINK_SIZE_PCT = 2.8
+
+
+def _normalize_hex_color(value: Any, fallback: str) -> str:
+    raw = str(value or "").strip()
+    if raw and not raw.startswith("#"):
+        raw = f"#{raw}"
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", raw):
+        return raw.upper()
+    if re.fullmatch(r"#[0-9a-fA-F]{3}", raw):
+        return ("#" + "".join(ch * 2 for ch in raw[1:])).upper()
+    return fallback
+
+
+def _filter_usable_regions(image_file: Path, raw_regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep scan regions whose pixel stddev is not much busier than the calmest band."""
+    if not raw_regions:
+        return []
+
+    img = Image.open(image_file).convert("L")
+    img.thumbnail((256, 456))
+    w, h = img.size
+
+    band_stddevs = [
+        ImageStat.Stat(img.crop((int(w * 0.12), int(h * y0), int(w * 0.88), int(h * y1)))).stddev[0]
+        for y0, y1 in _BANDS.values()
+    ]
+    calmest_stddev = min(band_stddevs)
+    busy_limit = max(calmest_stddev * _REGION_BUSY_RATIO, 8.0)
+
+    usable: list[dict[str, Any]] = []
+    for idx, r in enumerate(raw_regions):
+        if not isinstance(r, dict):
+            continue
+        try:
+            rx = max(0.0, min(100.0, float(r.get("x", 0))))
+            ry = max(0.0, min(100.0, float(r.get("y", 0))))
+            rw = max(0.0, min(100.0 - rx, float(r.get("w", 0))))
+            rh = max(0.0, min(100.0 - ry, float(r.get("h", 0))))
+        except (TypeError, ValueError):
+            continue
+        if rw < 15.0 or rh < 5.0:
+            continue
+
+        x0 = max(0, min(w - 1, int(w * rx / 100.0)))
+        y0 = max(0, min(h - 1, int(h * ry / 100.0)))
+        x1 = max(x0 + 1, min(w, int(w * (rx + rw) / 100.0)))
+        y1 = max(y0 + 1, min(h, int(h * (ry + rh) / 100.0)))
+        stddev = ImageStat.Stat(img.crop((x0, y0, x1, y1))).stddev[0]
+
+        rid = str(r.get("id") or f"r{idx + 1}")
+        if stddev > busy_limit:
+            logger.info(
+                "Ignoring busy scan region %s (stddev=%.1f > limit=%.1f, calmest_band=%.1f)",
+                rid, stddev, busy_limit, calmest_stddev,
+            )
+            continue
+
+        bg = str(r.get("background") or "").strip().lower()
+        bg = "light" if bg == "light" else "dark"
+        default_fg = "#292524" if bg == "light" else "#FAF6EE"
+        usable.append({
+            "id": rid,
+            "x": rx,
+            "y": ry,
+            "w": rw,
+            "h": rh,
+            "background": bg,
+            "text_color": _normalize_hex_color(r.get("text_color"), default_fg),
+            "stddev": round(stddev, 2),
+        })
+    return usable
+
+
+def _measure_element_height_pct(
+    text: str,
+    font_family: str,
+    size_pct: float,
+    bold: bool,
+    alignment: str,
+    box_x: float,
+    box_width: float,
+    line_spacing: float,
+    letter_spacing: float,
+    uppercase: bool,
+    line_id: str,
+    color: str,
+) -> float:
+    from app.render.schema import TextLayer as RenderTextLayer
+    from app.render.text_layer import measure_layer_height
+    from app.render.text_migrate import REF_CANVAS
+
+    render_px = max(6, round((size_pct / 100.0) * REF_CANVAS.width))
+    rt = RenderTextLayer(
+        id=line_id,
+        text=text,
+        font=font_family,
+        size=render_px,
+        color=color,
+        bold=bold,
+        align=alignment,  # type: ignore[arg-type]
+        x=box_x / 100.0,
+        y=0.5,
+        max_width=box_width / 100.0,
+        line_spacing=line_spacing,
+        letter_spacing=letter_spacing,
+        uppercase=uppercase,
+    )
+    try:
+        return (measure_layer_height(rt, REF_CANVAS) / float(REF_CANVAS.height)) * 100.0
+    except Exception:
+        return (render_px * line_spacing / float(REF_CANVAS.height)) * 100.0
+
+
+def _fit_and_build_region_elements(
+    region: dict[str, Any],
+    entries: list[dict[str, Any]],
+    heading_font: str,
+    body_font: str,
+    scene_idx: int,
+) -> list[dict[str, Any]]:
+    """Stack lines top-to-bottom inside a region, shrinking font sizes if needed to fit."""
+    from app.render.text_migrate import (
+        LINE_GAP_PX,
+        REF_CANVAS,
+        SAFE_MAX_PCT,
+        SAFE_MIN_PCT,
+        _clamp_safe,
+    )
+
+    left = max(SAFE_MIN_PCT, region["x"])
+    right = min(SAFE_MAX_PCT, region["x"] + region["w"])
+    if right - left < 15.0:
+        cx = max(SAFE_MIN_PCT + 7.5, min(SAFE_MAX_PCT - 7.5, region["x"] + region["w"] / 2.0))
+        left = max(SAFE_MIN_PCT, cx - 7.5)
+        right = min(SAFE_MAX_PCT, cx + 7.5)
+
+    box_width = round(right - left, 3)
+    box_x = round((left + right) / 2.0, 3)
+
+    reg_top = max(SAFE_MIN_PCT, region["y"])
+    reg_bottom = min(SAFE_MAX_PCT, region["y"] + region["h"])
+    reg_height = max(0.0, reg_bottom - reg_top)
+
+    gap_pct = (LINE_GAP_PX / float(REF_CANVAS.height)) * 100.0
+
+    items: list[dict[str, Any]] = []
+    for entry in entries:
+        role = entry["role"]
+        font_family = heading_font if role in ("heading", "title") else body_font
+        line_spacing, letter_spacing = _ROLE_SPACING_DEFAULTS.get(role, (1.4, 0.0))
+        init_size = max(2.5, min(12.0, float(entry["size_pct"])))
+        items.append({
+            "id": entry["id"],
+            "role": role,
+            "text": entry["text"],
+            "fontFamily": font_family,
+            "size_pct": init_size,
+            "floor_pct": min(init_size, _MIN_SHRINK_SIZE_PCT),
+            "alignment": entry["alignment"],
+            "color": entry["color"],
+            "weight": entry["weight"],
+            "uppercase": entry["uppercase"],
+            "lineSpacing": line_spacing,
+            "letterSpacing": letter_spacing,
+        })
+
+    def measure_all() -> tuple[list[float], float]:
+        heights = [
+            _measure_element_height_pct(
+                it["text"],
+                it["fontFamily"],
+                it["size_pct"],
+                it["weight"] >= 600,
+                it["alignment"],
+                box_x,
+                box_width,
+                it["lineSpacing"],
+                it["letterSpacing"],
+                it["uppercase"],
+                it["id"],
+                it["color"],
+            )
+            for it in items
+        ]
+        total = sum(heights) + gap_pct * max(0, len(heights) - 1)
+        return heights, total
+
+    heights, total_h_pct = measure_all()
+    while total_h_pct > reg_height:
+        changed = False
+        for it in items:
+            if it["size_pct"] > it["floor_pct"]:
+                shrunk = round(it["size_pct"] * 0.94, 3)
+                if shrunk >= it["size_pct"]:
+                    shrunk = round(it["size_pct"] - 0.1, 3)
+                it["size_pct"] = max(it["floor_pct"], shrunk)
+                changed = True
+        if not changed:
+            break
+        heights, total_h_pct = measure_all()
+
+    if total_h_pct <= reg_height:
+        top_y_pct = reg_top + (reg_height - total_h_pct) / 2.0
+    else:
+        logger.warning(
+            "Scene %s region %s stack (%.1f%%) exceeds region height (%.1f%%) at min size; extending inside safe area",
+            scene_idx, region["id"], total_h_pct, reg_height,
+        )
+        reg_mid = (reg_top + reg_bottom) / 2.0
+        top_y_pct = reg_mid - (total_h_pct / 2.0)
+        if top_y_pct + total_h_pct > SAFE_MAX_PCT:
+            top_y_pct = SAFE_MAX_PCT - total_h_pct
+        top_y_pct = max(SAFE_MIN_PCT, top_y_pct)
+
+    elements: list[dict[str, Any]] = []
+    current_y_pct = top_y_pct
+    for it, h_pct in zip(items, heights):
+        center_y = _clamp_safe(current_y_pct + (h_pct / 2.0))
+        current_y_pct += h_pct + gap_pct
+        elements.append({
+            "id": it["id"],
+            "role": it["role"],
+            "x": box_x,
+            "y": center_y,
+            "width": box_width,
+            "alignment": it["alignment"],
+            "lineSpacing": it["lineSpacing"],
+            "letterSpacing": it["letterSpacing"],
+            "uppercase": it["uppercase"],
+            "fontFamily": it["fontFamily"],
+            "fontSize": round(it["size_pct"], 3),
+            "weight": it["weight"],
+            "color": it["color"],
+            "isHighlighted": False,
+            "paragraphs": [{"spans": [{"text": it["text"]}]}],
+        })
+    return elements
+
+
+def _build_text_layer_from_scan(
+    scene: dict[str, Any],
+    inv_input: dict[str, Any],
+    image_file: Path,
+) -> dict[str, Any] | None:
+    """
+    Build schemaVersion 2 TextLayer from scene['image_scan'] after checking region calm-ness.
+    Returns None if no scanned regions are usable so caller falls back to _pick_layout.
+    """
+    scene_idx = scene.get("scene_index", 0)
+    lines = _scene_lines(scene)
+    if not lines:
+        return build_text_layer(scene, inv_input, {})
+
+    scan = scene.get("image_scan") or {}
+    raw_regions = scan.get("regions") or []
+    usable_regions = _filter_usable_regions(image_file, raw_regions)
+    if not usable_regions:
+        logger.warning("No usable scan regions for scene %s; falling back to _pick_layout", scene_idx)
+        return None
+
+    usable_by_id = {r["id"]: r for r in usable_regions}
+    raw_order = [str(r.get("id") or f"r{i + 1}") for i, r in enumerate(raw_regions) if isinstance(r, dict)]
+    raw_bg = {
+        str(r.get("id") or f"r{i + 1}"): str(r.get("background") or "").strip().lower()
+        for i, r in enumerate(raw_regions) if isinstance(r, dict)
+    }
+
+    def resolve_region(requested_id: str) -> tuple[dict[str, Any], bool]:
+        if requested_id in usable_by_id:
+            return usable_by_id[requested_id], False
+        if requested_id in raw_order:
+            start = raw_order.index(requested_id)
+            for offset in range(1, len(raw_order)):
+                cand_id = raw_order[(start + offset) % len(raw_order)]
+                if cand_id in usable_by_id:
+                    return usable_by_id[cand_id], raw_bg.get(requested_id) != usable_by_id[cand_id]["background"]
+        return usable_regions[0], True
+
+    scan_by_idx: dict[int, dict[str, Any]] = {}
+    for item in scan.get("lines") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            li = int(item.get("line_index", -1))
+        except (TypeError, ValueError):
+            continue
+        if 0 <= li < len(lines) and li not in scan_by_idx:
+            scan_by_idx[li] = item
+
+    grouped: dict[str, list[dict[str, Any]]] = {r["id"]: [] for r in usable_regions}
+    for li, orig in enumerate(lines):
+        role = str(orig.get("role") or "detail").lower()
+        sl = scan_by_idx.get(li) or {}
+        req_rid = str(sl.get("region_id") or "")
+        region, bg_changed = resolve_region(req_rid)
+
+        default_size = _ROLE_SIZE_DEFAULTS.get(role, 3.6)
+        try:
+            size_pct = float(sl.get("size_pct", default_size))
+        except (TypeError, ValueError):
+            size_pct = default_size
+
+        alignment = sl.get("alignment")
+        if alignment not in ("left", "center", "right"):
+            alignment = "center"
+
+        try:
+            weight = 700 if int(sl.get("weight", 700 if role in ("heading", "title", "subheading") else 400)) >= 600 else 400
+        except (TypeError, ValueError):
+            weight = 700 if role in ("heading", "title", "subheading") else 400
+
+        uppercase = bool(sl.get("uppercase", role == "kicker"))
+        color = region["text_color"] if bg_changed else _normalize_hex_color(sl.get("color"), region["text_color"])
+
+        grouped[region["id"]].append({
+            "line_index": li,
+            "id": orig["id"],
+            "role": role,
+            "text": orig["text"],
+            "size_pct": size_pct,
+            "alignment": alignment,
+            "color": color,
+            "weight": weight,
+            "uppercase": uppercase,
+        })
+
+    heading_font = inv_input.get("heading_font") or inv_input.get("headingFont") or "Playfair Display"
+    body_font = inv_input.get("body_font") or inv_input.get("bodyFont") or "Cormorant Garamond"
+
+    elements: list[dict[str, Any]] = []
+    for region in usable_regions:
+        entries = grouped.get(region["id"]) or []
+        if not entries:
+            continue
+        entries.sort(key=lambda e: e["line_index"])
+        elements.extend(_fit_and_build_region_elements(region, entries, heading_font, body_font, scene_idx))
+
+    first_region = usable_regions[0]
+    first_align = elements[0]["alignment"] if elements else "center"
+    avg_y = sum(r["y"] + r["h"] / 2.0 for r in usable_regions) / len(usable_regions)
+    placement = "top" if avg_y < 38.0 else "bottom" if avg_y > 62.0 else "center"
+
+    return {
+        "schemaVersion": 2,
+        "elements": elements,
+        "lines": lines,
+        "headingFont": heading_font,
+        "bodyFont": body_font,
+        "fontSize": 22,
+        "color": first_region["text_color"],
+        "alignment": first_align,
+        "placement": placement,
+        "xOffset": 0,
+        "yOffset": 0,
+        "animation": inv_input.get("text_animation") or inv_input.get("textAnimation") or "Slide-up",
+        "sequentialDelayMs": 250,
+    }
+
+
+# ── Node 5: scan_image_scene & layout_text ───────────────────────────────────
+
+def scan_image_scene(state: dict) -> dict:
+    """Scan one generated scene image and produce calm regions + text layout JSON."""
+    scene, inv_id = state["_current_scene"], state["invitation_id"]
+    idx = scene["scene_index"]
+
+    if not scene.get("image_path"):
+        logger.info("Skipping image scan for scene %s (no image_path)", idx)
+        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
+
+    lines = _scene_lines(scene)
+    if not lines:
+        logger.info("Skipping image scan for scene %s (no text lines)", idx)
+        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
+
+    prompt_lines = [
+        {"line_index": i, "role": line["role"], "text": line["text"]}
+        for i, line in enumerate(lines)
+    ]
+    prompt = SCAN_AND_LAYOUT.format(
+        scene_role=scene.get("scene_role") or "identity",
+        scene_purpose=scene.get("scene_purpose") or "",
+        lines_json=json.dumps(prompt_lines, ensure_ascii=False, indent=2),
+    )
+
+    try:
+        image_b64, mime = _downscale_image_b64(img_path(inv_id, idx), target_width=768)
+        raw, reasoning_used, retry_used = _scan_llm_json(prompt, image_b64, mime, SCAN_LAYOUT_SCHEMA)
+        image_scan = {
+            "description": str(raw.get("description") or "").strip(),
+            "regions": [r for r in (raw.get("regions") or []) if isinstance(r, dict)][:3],
+            "motion_candidates": [m for m in (raw.get("motion_candidates") or []) if isinstance(m, dict)],
+            "lines": [l for l in (raw.get("lines") or []) if isinstance(l, dict)],
+        }
+        logger.info(
+            "Image scan succeeded for scene %s (model=%s, reasoning_used=%s, retry_used=%s)",
+            idx, SCAN_LLM_MODEL, reasoning_used, retry_used,
+        )
+        return {"_scan_results": [{"scene_index": idx, "image_scan": image_scan}]}
+    except Exception as exc:
+        logger.warning(
+            "Image scan failed for scene %s; falling back to classic _pick_layout (model=%s, reasoning_effort=%s, error=%s)",
+            idx, SCAN_LLM_MODEL, SCAN_REASONING_EFFORT, exc,
+        )
+        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
+
 
 def layout_text(state: dict) -> dict:
     inv, inv_id = state["input"], state["invitation_id"]
+    scan_by_idx = {
+        r["scene_index"]: r.get("image_scan")
+        for r in (state.get("_scan_results") or [])
+        if isinstance(r, dict) and "scene_index" in r
+    }
+
     updated = []
     for sc in state["scenes"]:
-        lp: dict[str, Any] = {}
-        if sc.get("image_path"):
-            try:
-                lines = build_lines_from_text_data(sc.get("text_data") or {}, sc["scene_index"])
-                lp = _pick_layout(img_path(inv_id, sc["scene_index"]), lines)
-            except Exception as exc:
-                logger.warning("Layout analysis failed for scene %s (%s); using defaults", sc["scene_index"], exc)
-        updated.append({**sc, "text_layer": build_text_layer(sc, inv, lp)})
+        idx = sc["scene_index"]
+        sc_with_scan = {**sc, "image_scan": scan_by_idx[idx]} if idx in scan_by_idx else dict(sc)
+
+        text_layer: dict[str, Any] | None = None
+        if sc_with_scan.get("image_path"):
+            image_file = img_path(inv_id, idx)
+            if sc_with_scan.get("image_scan"):
+                try:
+                    text_layer = _build_text_layer_from_scan(sc_with_scan, inv, image_file)
+                except Exception as exc:
+                    logger.warning("Scan layout build failed for scene %s (%s); falling back to _pick_layout", idx, exc)
+                    text_layer = None
+
+            if text_layer is None:
+                lp: dict[str, Any] = {}
+                try:
+                    lines = build_lines_from_text_data(sc_with_scan.get("text_data") or {}, idx)
+                    lp = _pick_layout(image_file, lines)
+                except Exception as exc:
+                    logger.warning("Layout analysis failed for scene %s (%s); using defaults", idx, exc)
+                text_layer = build_text_layer(sc_with_scan, inv, lp)
+        else:
+            text_layer = build_text_layer(sc_with_scan, inv, {})
+
+        updated.append({**sc_with_scan, "text_layer": text_layer})
 
     st = load_state(inv_id)
     st["scenes"] = updated

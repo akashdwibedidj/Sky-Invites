@@ -18,6 +18,12 @@ SCENE_PLANNER_MODE = _raw_scene_planner_mode if _raw_scene_planner_mode in ("ai"
 PLANNER_LLM_MODEL = "gpt-6.1-terra"
 PLANNER_REASONING_EFFORT = os.environ.get("PLANNER_REASONING_EFFORT", "medium").strip().lower() or "medium"
 
+# Used for AI image scan + text layout (when SCAN_LAYOUT_MODE == "ai")
+_raw_scan_layout_mode = os.environ.get("SCAN_LAYOUT_MODE", "classic").strip().lower()
+SCAN_LAYOUT_MODE = _raw_scan_layout_mode if _raw_scan_layout_mode in ("ai", "classic") else "classic"
+SCAN_LLM_MODEL = os.environ.get("SCAN_LLM_MODEL", "").strip() or VISION_LLM_MODEL
+SCAN_REASONING_EFFORT = os.environ.get("SCAN_REASONING_EFFORT", "low").strip().lower() or "low"
+
 # ── Image generation ──────────────────────────────────────────────────────────
 IMAGE_MODEL = "gpt-image-2.5-flare"
 IMAGE_SIZE = "1152x2048"            # Native 9:16 for generation (9×128 × 16×128)
@@ -322,60 +328,60 @@ CATEGORY_STYLE_DEFAULTS: dict[str, dict[str, Any]] = {
 
 THEME_STYLE_OVERRIDES: dict[str, dict[str, Any]] = {
     "minimal": {
-        "art_medium": "Minimalist fine-art luxury stationery design",
-        "rendering_style": "Clean expansive negative space, ultra-fine hairline geometric borders, restrained elegance, zero visual clutter",
-        "decorative_motifs": ["single delicate hairline border", "minimalist corner accents", "subtle metallic rule"],
-        "textures": ["ultra-smooth heavy cotton stock", "blind debossing"],
-        "typography_space": "Broad, serene negative space occupying the central 70% of the canvas",
+        "art_medium": "Minimalist fine-art illustration",
+        "rendering_style": "Clean, restrained elegance, zero visual clutter, soft neutral tones",
+        "decorative_motifs": ["subtle metallic accents", "minimalist geometric details"],
+        "textures": ["ultra-smooth matte finish", "subtle blind-debossed feel"],
+        "typography_space": "One calm, lightly detailed area for text",
     },
     "floral": {
-        "art_medium": "Botanical illustration and luxury floral stationery art",
-        "rendering_style": "Hand-painted delicate botanicals framing the outer perimeter, airy central negative space",
-        "decorative_motifs": ["blooming garden florals", "leafy botanical sprays", "delicate petal border flourishes"],
-        "textures": ["fine-milled textured stationery paper", "subtle organic watercolor grain"],
-        "typography_space": "Clear central clearing surrounded by perimeter floral wreaths and garlands",
+        "art_medium": "Botanical illustration and floral art",
+        "rendering_style": "Hand-painted delicate botanicals, airy, soft pastel and natural garden tones",
+        "decorative_motifs": ["blooming garden florals", "leafy botanical sprays", "delicate petals"],
+        "textures": ["subtle organic watercolor grain", "soft matte finish"],
+        "typography_space": "One calm, lightly detailed area for text",
     },
     "watercolor": {
-        "art_medium": "Fine-art watercolor stationery painting",
-        "rendering_style": "Soft translucent pigment washes, luminous wet-on-dry edges, painterly gradients, gentle paper texture",
+        "art_medium": "Fine-art watercolor painting",
+        "rendering_style": "Soft translucent pigment washes, luminous wet-on-dry edges, painterly gradients",
         "decorative_motifs": ["soft pigment blooms", "fluid watercolor washes", "delicate metallic dust mist"],
-        "textures": ["cold-press textured watercolor paper", "soft deckled edges"],
-        "typography_space": "Soft pastel wash center with low visual contrast and no dark brushstrokes",
+        "textures": ["cold-press watercolor grain", "soft painterly washes"],
+        "typography_space": "Soft pastel wash area with low visual contrast and no dark brushstrokes",
     },
     "modern": {
-        "art_medium": "Contemporary luxury graphic stationery design",
-        "rendering_style": "Sleek balanced framing, sharp metallic linework, clean architectural negative space",
-        "decorative_motifs": ["fine metallic line rules", "contemporary geometric corners", "subtle gradient transitions"],
-        "textures": ["heavy matte cardstock", "foil-stamped line detailing"],
-        "typography_space": "Spacious central or upper rectangle framed by sleek contemporary borders",
+        "art_medium": "Contemporary graphic illustration",
+        "rendering_style": "Sleek balanced composition, sharp metallic linework, clean architectural mood",
+        "decorative_motifs": ["fine metallic line accents", "contemporary geometric details", "subtle gradient transitions"],
+        "textures": ["smooth matte finish", "metallic line detailing"],
+        "typography_space": "One calm, lightly detailed area for text",
     },
     "rustic": {
-        "art_medium": "Artisanal hand-crafted stationery illustration",
+        "art_medium": "Artisanal hand-crafted illustration",
         "rendering_style": "Organic textures, earth-toned botanicals, artisanal linework, warmth and handmade authenticity",
-        "decorative_motifs": ["wildflower sprigs", "woodblock botanical accents", "twine and leaf flourishes"],
-        "textures": ["kraft or flecked handmade paper", "letterpress impressed linework"],
-        "typography_space": "Warm, softly textured central parchment area free of dark obstructions",
+        "decorative_motifs": ["wildflower sprigs", "woodblock botanical accents", "natural leaf details"],
+        "textures": ["warm flecked organic texture", "letterpress-inspired linework"],
+        "typography_space": "Warm, softly textured area free of dark obstructions",
     },
     "vintage": {
-        "art_medium": "Heirloom vintage stationery engraving and print illustration",
-        "rendering_style": "Intaglio linework, ornate filigree corners, timeless aged elegance, classic symmetry",
-        "decorative_motifs": ["ornate scrollwork", "vintage cartouche", "filigree borders", "antique etchings"],
-        "textures": ["vintage cream laid paper", "intaglio metallic foil stamping"],
-        "typography_space": "Classic symmetrical central stationery negative space with soft parchment tone",
+        "art_medium": "Heirloom vintage engraving and print illustration",
+        "rendering_style": "Intaglio linework, timeless aged elegance, warm sepia and antique gold tones",
+        "decorative_motifs": ["vintage scrollwork", "antique etchings", "classic botanical details"],
+        "textures": ["warm aged cream tone", "intaglio metallic detailing"],
+        "typography_space": "One calm, lightly detailed area with soft warm tone",
     },
     "royal": {
-        "art_medium": "Imperial luxury stationery illustration",
-        "rendering_style": "Opulent gilded borders, rich jewel-toned or ivory base, regal symmetry, palace ornamentation",
-        "decorative_motifs": ["ornate gilded crest", "filigree borders", "burnished gold leaf", "imperial flourishes"],
-        "textures": ["heavy velvet-touch cardstock", "embossed gold foil"],
-        "typography_space": "Regal central negative space framed by majestic ornate border arches",
+        "art_medium": "Imperial luxury illustration",
+        "rendering_style": "Rich jewel-toned or ivory palette, regal atmosphere, warm burnished gold mood",
+        "decorative_motifs": ["burnished gold leaf", "regal crest details", "imperial flourishes"],
+        "textures": ["rich velvet-like depth", "embossed gold foil feel"],
+        "typography_space": "One calm, lightly detailed area for text",
     },
     "traditional": {
-        "art_medium": "Heritage cultural stationery artwork",
-        "rendering_style": "Classic ceremonial ornamentation, auspicious symmetrical motifs, traditional stationery framing",
-        "decorative_motifs": ["traditional ornamental borders", "heritage iconography", "ceremonial motifs"],
-        "textures": ["handmade artisan paper", "rich foil stamping"],
-        "typography_space": "Symmetrical central negative space framed by traditional ceremonial motifs",
+        "art_medium": "Heritage cultural artwork",
+        "rendering_style": "Classic ceremonial mood, auspicious heritage colours, warm traditional atmosphere",
+        "decorative_motifs": ["heritage iconography", "ceremonial motifs", "traditional cultural details"],
+        "textures": ["artisan textured finish", "rich metallic accents"],
+        "typography_space": "One calm, lightly detailed area for text",
     },
 }
 
@@ -468,6 +474,6 @@ def resolve_style_hierarchy(category: str, inv_input: dict[str, Any]) -> dict[st
         "decorative_motifs": decorative_motifs,
         "textures": textures,
         "typography_space": typography_space,
-        "user_vision": "; ".join(user_vision_notes) if user_vision_notes else "Standard luxury stationery suite",
+        "user_vision": "; ".join(user_vision_notes) if user_vision_notes else "",
         "photorealism": is_photorealism_requested(inv_input),
     }

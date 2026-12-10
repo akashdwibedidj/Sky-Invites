@@ -53,12 +53,13 @@ Each scene is its own invitation page with its own idea and composition, fitting
 
 - With 1 scene, put every detail the customer gave into it with clear hierarchy.
 - With more scenes, divide the details intelligently across the scenes.
-- Decide the text of each scene yourself: which names to show, whether to use first names only, whether to join with & or 'and', how to phrase parents' lines, and which venue is the main one vs secondary.
-- Copy names, dates, times and venues exactly as the customer typed them. Never invent facts. Do not repeat a fact without reason.
+- Keep every person's name spelling and every venue exactly as typed, but write dates and times in the elegant style of Indian invitations (e.g. "10th February 2027, Wednesday" and "6:00 PM onwards"); never show ISO dates like 2027-02-10.
+- Use respectful traditional forms where they fit (Shri / Smt. before parents' names; Mrs./Mr. is fine in English style). When natural, show the couple by first names in capitals joined with & or "and". Never repeat a name or fact without reason. Decide yourself how big or small each line should be.
 - If there are fewer details than scenes, make a mostly visual scene instead of filler.
-- For each scene also write visual_direction: a vivid 2-3 sentence creative idea (subject, setting, mood, composition) that is clearly different from the other scenes while sharing one palette and mood (no text in the artwork).
+- For each scene, output scene_index, scene_role, scene_purpose, visual_direction, and text_blocks: a list of {{text, importance (integer 1 to 5, where 5 is largest/most prominent), note (optional, e.g. "main venue", "date")}} in reading order.
+- For visual_direction: describe only the artwork: a full-bleed illustrated scene with its own subject, setting, light and mood, clearly different from the other scenes. Do not mention text, fonts, animation or transitions. Do not describe frames, borders, arches or ornamental edges unless the customer asked for them.
 
-Customer details, theme and design answers:
+{examples_block}Customer details, theme and design answers:
 {invitation_json}
 """.strip()
 
@@ -66,8 +67,7 @@ Customer details, theme and design answers:
 # ── Graph 1 · style_bible ─────────────────────────────────────────────────────
 
 STYLE_BIBLE = """
-You are an art director defining ONE shared visual identity for a {category_label}
-invitation suite. The artwork uses a 2D illustration or painting style, never photo-realistic
+You are an art director defining ONE shared visual identity for a full-page illustrated scene for a wedding/event invitation ({category_label}). The artwork uses a 2D illustration or painting style, never photo-realistic
 and never a photo of a card.
 
 Loose category starting points (inspiration only — the user's art style, feeling and
@@ -101,9 +101,9 @@ Invitation details:
 
 BUILD_PROMPT = """
 You are an art director writing ONE image-generation prompt for the background artwork of
-scene {scene_number} of {num_scenes} (role: {scene_role}) in a {category_label} invitation suite.
+scene {scene_number} of {num_scenes} (role: {scene_role}) in a full-page illustrated scene for a wedding/event invitation ({category_label}).
 
-STYLE (shared by every scene, follow exactly):
+STYLE (shared by every scene, a full-page illustrated scene for a wedding/event invitation):
 - Medium: {style_bible_art_medium}
 - Rendering: {style_bible_rendering_style}
 - Palette: {style_bible_palette}
@@ -122,6 +122,7 @@ LAYOUT:
 - Leave one calm, low-detail area for text, placed wherever suits the composition (not necessarily the centre).
 - Text area guidance: {typography_space_note}
 - No mandatory border, frame or flowers.
+- This is a full-bleed illustration that fills the whole page, like a scene or an illustrated poster. Do not draw a card, a frame, a page border, a repeated border pattern, or a centred empty panel. Let the scene itself (landscape, architecture, people, objects, light) carry the design. Keep one calm, lightly detailed area for text that belongs naturally to the composition.
 - Each scene has its own subject and composition while sharing palette and mood.
 
 Write one vivid prompt of 90 to 140 words describing only what should be visible.
@@ -134,6 +135,39 @@ IMAGE_CLOSING = (
     "No text, letters, numbers, words or logos. "
     "No card mockups or envelopes."
 )
+
+
+# ── Graph 1 · scan_image_scene ───────────────────────────────────────────────
+
+SCAN_AND_LAYOUT = """
+You are the designer of an Indian-style invitation. You see one invitation artwork page (no text in it yet) and the text that must go on it (scene role: {scene_role}, purpose: {scene_purpose}).
+
+First describe the image briefly.
+Find up to 3 calm, low-detail areas where text can be placed comfortably (give each as x, y as the top-left corner and w, h as width and height in percent 0 to 100 of the image, plus whether the background there is "light" or "dark" and the best text colour as a 6-digit hex like #FAF6EE or #292524).
+Note elements visible in the artwork that could gently move in a video (with element name and top-left x, y, w, h in percent).
+
+Then place the text:
+- Assign every given text line (by its line_index) to one of the calm areas (region_id).
+- Choose its size_pct (percent of frame width, between 2.5 and 12), alignment ("left", "center", or "right"), color (hex with strong readability against that area), weight (400 or 700), and uppercase (true or false) so the hierarchy looks like a real invitation:
+  - Names and the main function should be biggest.
+  - The main venue should be bigger than secondary venues.
+  - Details and parents' lines should be smaller.
+  - If there are many lines, make the less important lines smaller so everything fits cleanly.
+- Reference role size presets (percent of frame width): kicker ~3.0, heading ~7.0, subheading ~4.5, detail ~3.6.
+- Everything must be readable on the artwork.
+- Do not change, translate, shorten or reorder the given text.
+
+Given text lines (JSON):
+{lines_json}
+
+Output ONLY strict JSON matching:
+{{
+  "description": "brief description of the artwork",
+  "regions": [{{"id": "r1", "x": 10, "y": 12, "w": 80, "h": 28, "background": "dark", "text_color": "#FAF6EE"}}],
+  "motion_candidates": [{{"element": "candle flame", "x": 15, "y": 70, "w": 8, "h": 10}}],
+  "lines": [{{"line_index": 0, "region_id": "r1", "size_pct": 7.0, "alignment": "center", "color": "#FAF6EE", "weight": 700, "uppercase": false}}]
+}}
+""".strip()
 
 
 # ── Graph 2 · analyze_image (unchanged) ───────────────────────────────────────

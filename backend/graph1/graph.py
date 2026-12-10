@@ -37,6 +37,7 @@ class Graph1State(TypedDict):
     _current_scene: dict | None                       # scratch field set per Send worker
     _prompt_results: Annotated[list, operator.add]    # from build_prompt_scene
     _image_results: Annotated[list, operator.add]     # from generate_image_scene(s)
+    _scan_results: Annotated[list, operator.add]      # from scan_image_scene
 
 
 # ── Fan-out routers ───────────────────────────────────────────────────────────
@@ -65,9 +66,14 @@ def _route_generate_images(state: Graph1State):
     return [Send("generate_image_scene", _payload(state, sc)) for sc in state["scenes"]]
 
 
+def _route_scan_images(state: Graph1State) -> list[Send]:
+    return [Send("scan_image_scene", _payload(state, sc)) for sc in state["scenes"]]
+
+
 # ── Graph builder ─────────────────────────────────────────────────────────────
 
 def build_graph(checkpointer=None):
+    import config
     from graph1.nodes import (
         build_prompt_scene,
         collect_images,
@@ -75,6 +81,7 @@ def build_graph(checkpointer=None):
         generate_image_scene,
         generate_images_sequential,
         layout_text,
+        scan_image_scene,
         split_scenes,
         style_bible,
     )
@@ -104,7 +111,13 @@ def build_graph(checkpointer=None):
     b.add_edge("generate_image_scene", "collect_images")
     b.add_edge("generate_images_sequential", "collect_images")
 
-    b.add_edge("collect_images", "layout_text")
+    if config.SCAN_LAYOUT_MODE == "ai":
+        b.add_node("scan_image_scene", scan_image_scene)
+        b.add_conditional_edges("collect_images", _route_scan_images, ["scan_image_scene"])
+        b.add_edge("scan_image_scene", "layout_text")
+    else:
+        b.add_edge("collect_images", "layout_text")
+
     b.add_edge("layout_text", END)
 
     return b.compile(checkpointer=checkpointer)
