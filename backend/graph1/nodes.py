@@ -438,11 +438,11 @@ def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> l
         blocks = [b for b in text_data["text_blocks"] if isinstance(b, dict) and str(b.get("text") or "").strip()]
         if not blocks:
             return lines
-        min_imp = min(int(b.get("importance", 3)) for b in blocks)
-        last_min_idx = max(i for i, b in enumerate(blocks) if int(b.get("importance", 3)) == min_imp)
+        _FOOTER_NOTES = ("closing", "rsvp", "blessing", "footer", "sign-off", "signoff")
         for i, b in enumerate(blocks):
             imp = int(b.get("importance", 3))
-            if i == last_min_idx and (len(blocks) > 1 or imp < 5):
+            note_l = str(b.get("note") or "").strip().lower()
+            if any(k in note_l for k in _FOOTER_NOTES):
                 role = "footer"
             elif imp >= 5:
                 role = "heading"
@@ -1453,19 +1453,13 @@ def _build_text_layer_from_scan(
 
 # ── Node 5: scan_image_scene & layout_text ───────────────────────────────────
 
-def scan_image_scene(state: dict) -> dict:
-    """Scan one generated scene image and produce calm regions + text layout JSON."""
-    scene, inv_id = state["_current_scene"], state["invitation_id"]
-    idx = scene["scene_index"]
-
-    if not scene.get("image_path"):
-        logger.info("Skipping image scan for scene %s (no image_path)", idx)
-        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
-
+def _scan_scene_image(scene: dict[str, Any], image_abs_path: Path) -> tuple[dict[str, Any] | None, bool, bool]:
+    """Run vision scan on one scene image. Returns (image_scan_or_None, reasoning_used, retry_used)."""
+    idx = scene.get("scene_index", 0)
     lines = _scene_lines(scene)
     if not lines:
         logger.info("Skipping image scan for scene %s (no text lines)", idx)
-        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
+        return None, False, False
 
     prompt_lines = [
         {"line_index": i, "role": line["role"], "text": line["text"]}
@@ -1477,19 +1471,66 @@ def scan_image_scene(state: dict) -> dict:
         lines_json=json.dumps(prompt_lines, ensure_ascii=False, indent=2),
     )
 
+    image_b64, mime = _downscale_image_b64(image_abs_path, target_width=768)
+    raw, reasoning_used, retry_used = _scan_llm_json(prompt, image_b64, mime, SCAN_LAYOUT_SCHEMA)
+    image_scan = {
+        "description": str(raw.get("description") or "").strip(),
+        "regions": [r for r in (raw.get("regions") or []) if isinstance(r, dict)][:3],
+        "motion_candidates": [m for m in (raw.get("motion_candidates") or []) if isinstance(m, dict)],
+        "lines": [l for l in (raw.get("lines") or []) if isinstance(l, dict)],
+    }
+    return image_scan, reasoning_used, retry_used
+
+
+def scan_and_build_text_layer(
+    scene: dict[str, Any],
+    inv_input: dict[str, Any],
+    image_abs_path: Path,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """
+    Shared scan + layout helper: scans image_abs_path, builds text_layer via _build_text_layer_from_scan,
+    and returns (text_layer, image_scan). Returns (None, None) on any failure so caller falls back.
+    """
+    idx = scene.get("scene_index", 0)
+    reasoning_used = False
     try:
-        image_b64, mime = _downscale_image_b64(img_path(inv_id, idx), target_width=768)
-        raw, reasoning_used, retry_used = _scan_llm_json(prompt, image_b64, mime, SCAN_LAYOUT_SCHEMA)
-        image_scan = {
-            "description": str(raw.get("description") or "").strip(),
-            "regions": [r for r in (raw.get("regions") or []) if isinstance(r, dict)][:3],
-            "motion_candidates": [m for m in (raw.get("motion_candidates") or []) if isinstance(m, dict)],
-            "lines": [l for l in (raw.get("lines") or []) if isinstance(l, dict)],
-        }
+        image_scan, reasoning_used, retry_used = _scan_scene_image(scene, image_abs_path)
+        if not image_scan:
+            logger.info(
+                "AI scan skipped/empty for scene %s; falling back to classic layout (model=%s, reasoning_used=%s)",
+                idx, SCAN_LLM_MODEL, reasoning_used,
+            )
+            return None, None
+        text_layer = _build_text_layer_from_scan({**scene, "image_scan": image_scan}, inv_input, image_abs_path)
         logger.info(
-            "Image scan succeeded for scene %s (model=%s, reasoning_used=%s, retry_used=%s)",
+            "AI scan + layout succeeded for scene %s (model=%s, reasoning_used=%s, retry_used=%s)",
             idx, SCAN_LLM_MODEL, reasoning_used, retry_used,
         )
+        return text_layer, image_scan
+    except Exception as exc:
+        logger.warning(
+            "AI scan + layout failed for scene %s; falling back to classic layout (model=%s, reasoning_used=%s, error=%s)",
+            idx, SCAN_LLM_MODEL, reasoning_used, exc,
+        )
+        return None, None
+
+
+def scan_image_scene(state: dict) -> dict:
+    """Scan one generated scene image and produce calm regions + text layout JSON."""
+    scene, inv_id = state["_current_scene"], state["invitation_id"]
+    idx = scene["scene_index"]
+
+    if not scene.get("image_path"):
+        logger.info("Skipping image scan for scene %s (no image_path)", idx)
+        return {"_scan_results": [{"scene_index": idx, "image_scan": None}]}
+
+    try:
+        image_scan, reasoning_used, retry_used = _scan_scene_image(scene, img_path(inv_id, idx))
+        if image_scan:
+            logger.info(
+                "Image scan succeeded for scene %s (model=%s, reasoning_used=%s, retry_used=%s)",
+                idx, SCAN_LLM_MODEL, reasoning_used, retry_used,
+            )
         return {"_scan_results": [{"scene_index": idx, "image_scan": image_scan}]}
     except Exception as exc:
         logger.warning(

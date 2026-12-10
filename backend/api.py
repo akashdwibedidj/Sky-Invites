@@ -582,19 +582,34 @@ def _generate_and_layout_single_scene(
         img_rel = rel(out)
 
         from app.render.text_migrate import migrate_text_layer
-        existing_tl = scene.get("text_layer")
-        if existing_tl:
-            text_layer = migrate_text_layer(existing_tl)
-        else:
-            text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
+        import config as app_config
+        from graph1.nodes import scan_and_build_text_layer
 
-        update_scene(
-            invitation_id,
-            idx,
-            image_path=img_rel,
-            text_layer=text_layer,
-            status="done",
-        )
+        text_layer = None
+        image_scan = None
+        if getattr(app_config, "SCAN_LAYOUT_MODE", "classic") == "ai":
+            text_layer, image_scan = scan_and_build_text_layer(
+                {**scene, "image_path": img_rel},
+                inv_input,
+                out,
+            )
+
+        if text_layer is None:
+            existing_tl = scene.get("text_layer")
+            if existing_tl:
+                text_layer = migrate_text_layer(existing_tl)
+            else:
+                text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
+
+        update_kwargs: dict[str, Any] = {
+            "image_path": img_rel,
+            "text_layer": text_layer,
+            "status": "done",
+        }
+        if image_scan is not None:
+            update_kwargs["image_scan"] = image_scan
+
+        update_scene(invitation_id, idx, **update_kwargs)
         return idx, True, _file_to_b64(out)
     except Exception as err:
         logger.error(f"[{invitation_id}] Scene {idx} image generation failed: {err}")
