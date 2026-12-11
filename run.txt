@@ -4,6 +4,15 @@
 cd f:\Projects\sky-invites\backend
 ..\.venv\Scripts\uvicorn api:app --reload --port 8000
 
+or
+
+cd F:\Projects\sky-invites\backend
+$env:APP_ENV="development"
+$env:SCENE_PLANNER_MODE="ai"
+$env:SCAN_LAYOUT_MODE="ai"
+$env:STRICT_TEST_MODE="0"
+uvicorn api:app --reload --port 8000
+
 
 cd f:\Projects\sky-invites\frontend
 npm run dev

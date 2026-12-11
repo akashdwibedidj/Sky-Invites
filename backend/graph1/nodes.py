@@ -95,14 +95,9 @@ BIBLE_SCHEMA = _obj(
 )
 SCAN_LAYOUT_SCHEMA = _obj(
     description=_STR,
-    regions={"type": "array", "items": _obj(
-        id=_STR, x=_NUM, y=_NUM, w=_NUM, h=_NUM, background=_STR, text_color=_STR,
-    )},
-    motion_candidates={"type": "array", "items": _obj(
-        element=_STR, x=_NUM, y=_NUM, w=_NUM, h=_NUM,
-    )},
+    motion_candidates={"type": "array", "items": _STR},
     lines={"type": "array", "items": _obj(
-        line_index=_INT, region_id=_STR, size_pct=_NUM, alignment=_STR,
+        line_index=_INT, zone_id=_STR, size_pct=_NUM, alignment=_STR,
         color=_STR, weight=_INT, uppercase=_BOOL,
     )},
 )
@@ -306,8 +301,8 @@ def _scan_llm_json(prompt: str, image_b64: str, mime: str, schema: dict) -> tupl
                             parsed = _make_call(False, structured=False)
                         else:
                             raise
-            if not isinstance(parsed, dict) or not isinstance(parsed.get("regions"), list) or not isinstance(parsed.get("lines"), list):
-                raise ValueError("Scan JSON missing required 'regions' or 'lines' lists")
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("lines"), list):
+                raise ValueError("Scan JSON missing required 'lines' list")
             return parsed, reasoning_used, attempt == 1
         except Exception as exc:
             last_err = exc
@@ -810,6 +805,7 @@ def plan_scenes_ai(state: dict) -> dict:
                 break
             last_err = ValueError(f"Expected {num_scenes} scenes, got {len(raw_scenes) if isinstance(raw_scenes, list) else type(raw_scenes).__name__}")
         except Exception as exc:
+            print(f"PLANNER_EXCEPTION: {type(exc).__name__}: {exc}", flush=True)
             last_err = exc
 
     if not count_ok:
@@ -817,7 +813,11 @@ def plan_scenes_ai(state: dict) -> dict:
             "AI scene planner failed (%s); falling back to classic split_scenes (model=%s, reasoning_used=%s, retry_used=%s, fallback_used=True)",
             last_err, PLANNER_LLM_MODEL, reasoning_used, retry_used,
         )
-        return _split_scenes_classic(state)
+        if STRICT_TEST_MODE:
+            raise RuntimeError(f"AI scene planner failed: {last_err}") from last_err
+        res = _split_scenes_classic(state)
+        res["_planner_status"] = f"classic (fallback: {last_err})"
+        return res
 
     logger.info(
         "AI scene planner succeeded (model=%s, reasoning_used=%s, retry_used=%s, fallback_used=False)",
@@ -826,7 +826,7 @@ def plan_scenes_ai(state: dict) -> dict:
     st = load_state(state["invitation_id"])
     st["scenes"] = scenes
     save_state(state["invitation_id"], st)
-    return {"scenes": scenes}
+    return {"scenes": scenes, "_planner_status": "ai"}
 
 
 def _split_scenes_classic(state: dict) -> dict:
@@ -855,6 +855,7 @@ def _split_scenes_classic(state: dict) -> dict:
     try:
         raw_scenes = _llm_json(prompt, "scene_plan", SCENES_SCHEMA).get("scenes", [])
     except Exception as exc:
+        print(f"PLANNER_CLASSIC_EXCEPTION: {type(exc).__name__}: {exc}", flush=True)
         logger.warning("split_scenes failed (%s); using default skeleton", exc)
         raw_scenes = []
 
@@ -863,7 +864,7 @@ def _split_scenes_classic(state: dict) -> dict:
     st = load_state(state["invitation_id"])
     st["scenes"] = scenes
     save_state(state["invitation_id"], st)
-    return {"scenes": scenes}
+    return {"scenes": scenes, "_planner_status": "classic (mode is classic)"}
 
 
 def split_scenes(state: dict) -> dict:
@@ -1105,6 +1106,227 @@ def _normalize_hex_color(value: Any, fallback: str) -> str:
     return fallback
 
 
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _rgb_to_hex(rgb: tuple[float, float, float]) -> str:
+    r, g, b = (max(0, min(255, round(c))) for c in rgb)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _relative_luminance(rgb: tuple[float, float, float]) -> float:
+    def _lin(c: float) -> float:
+        s = c / 255.0
+        return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def _wcag_contrast(c1: tuple[float, float, float], c2: tuple[float, float, float]) -> float:
+    l1 = _relative_luminance(c1)
+    l2 = _relative_luminance(c2)
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _zone_allowed_colors(mean_rgb: tuple[float, float, float]) -> list[str]:
+    """Return 2-3 WCAG >= 4.5 text colours (light, dark, optional warm accent) against mean_rgb."""
+    light_candidates = ["#FAF6EE", "#FFFFFF"]
+    dark_candidates = ["#292524", "#111111"]
+    accent_candidates = ["#6B1D2F", "#D4AF37", "#5C1626", "#C9A227"]
+
+    allowed: list[str] = []
+    for cand in light_candidates:
+        if _wcag_contrast(mean_rgb, _hex_to_rgb(cand)) >= 4.5:
+            allowed.append(cand)
+            break
+    for cand in dark_candidates:
+        if _wcag_contrast(mean_rgb, _hex_to_rgb(cand)) >= 4.5:
+            allowed.append(cand)
+            break
+    for cand in accent_candidates:
+        if _wcag_contrast(mean_rgb, _hex_to_rgb(cand)) >= 4.5:
+            allowed.append(cand)
+            break
+
+    if not allowed:
+        lum = _relative_luminance(mean_rgb)
+        allowed.append("#111111" if lum > 0.179 else "#FFFFFF")
+    return allowed
+
+
+def _enforce_zone_color(requested_hex: str | None, mean_rgb: tuple[float, float, float], allowed_colors: list[str]) -> str:
+    """Return requested_hex if valid and WCAG >= 4.5; otherwise swap to nearest allowed colour."""
+    norm = _normalize_hex_color(requested_hex, "")
+    if norm and _wcag_contrast(mean_rgb, _hex_to_rgb(norm)) >= 4.5:
+        return norm
+    if not norm:
+        return allowed_colors[0]
+    req_rgb = _hex_to_rgb(norm)
+    return min(
+        allowed_colors,
+        key=lambda c: sum((a - b) ** 2 for a, b in zip(req_rgb, _hex_to_rgb(c))),
+    )
+
+
+def _maximal_rectangle_on_mask(mask: list[list[bool]]) -> tuple[int, int, int, int] | None:
+    """Find largest axis-aligned True rectangle (x0, y0, w, h) in a 2D boolean grid."""
+    if not mask or not mask[0]:
+        return None
+    rows = len(mask)
+    cols = len(mask[0])
+    heights = [0] * cols
+    best_area = 0
+    best_rect: tuple[int, int, int, int] | None = None
+
+    for r in range(rows):
+        row = mask[r]
+        for c in range(cols):
+            heights[c] = heights[c] + 1 if row[c] else 0
+        stack: list[int] = []
+        for c in range(cols + 1):
+            cur_h = heights[c] if c < cols else 0
+            while stack and heights[stack[-1]] > cur_h:
+                h = heights[stack.pop()]
+                left = stack[-1] + 1 if stack else 0
+                w = c - left
+                area = w * h
+                if area > best_area:
+                    best_area = area
+                    best_rect = (left, r - h + 1, w, h)
+            stack.append(c)
+    return best_rect
+
+
+def find_calm_zones(image_path: Path | str, n: int = 3) -> list[dict[str, Any]]:
+    """
+    Downscale image to ~200px wide, compute busyness (local gradient + local variance),
+    and find up to n non-overlapping calm rectangles inside the 7..93% safe area.
+    """
+    import numpy as np
+
+    with Image.open(image_path) as im:
+        rgb_im = im.convert("RGB")
+        orig_w, orig_h = rgb_im.size
+        target_w = 200
+        target_h = max(20, round(orig_h * (target_w / max(1, orig_w))))
+        small_rgb = rgb_im.resize((target_w, target_h), Image.Resampling.BILINEAR)
+        small_gray = small_rgb.convert("L")
+
+    gray = np.asarray(small_gray, dtype=np.float32)
+    rgb_arr = np.asarray(small_rgb, dtype=np.float32)
+
+    gx = np.abs(np.diff(gray, axis=1, prepend=gray[:, :1]))
+    gy = np.abs(np.diff(gray, axis=0, prepend=gray[:1, :]))
+    grad = gx + gy
+
+    # Local 5x5 variance via integral image
+    pad = np.pad(gray, 2, mode="edge")
+    pad_sq = pad * pad
+    csum = np.pad(pad, ((1, 0), (1, 0)), mode="constant").cumsum(axis=0).cumsum(axis=1)
+    csum_sq = np.pad(pad_sq, ((1, 0), (1, 0)), mode="constant").cumsum(axis=0).cumsum(axis=1)
+    k = 5
+    win_sum = csum[k:, k:] - csum[:-k, k:] - csum[k:, :-k] + csum[:-k, :-k]
+    win_sq = csum_sq[k:, k:] - csum_sq[:-k, k:] - csum_sq[k:, :-k] + csum_sq[:-k, :-k]
+    local_var = np.maximum(0.0, (win_sq / (k * k)) - (win_sum / (k * k)) ** 2)
+
+    busyness = grad + np.sqrt(local_var)
+
+    sx0 = max(0, int(round(target_w * 0.07)))
+    sx1 = min(target_w, int(round(target_w * 0.93)))
+    sy0 = max(0, int(round(target_h * 0.07)))
+    sy1 = min(target_h, int(round(target_h * 0.93)))
+    if sx1 <= sx0 or sy1 <= sy0:
+        return []
+
+    safe_busy = busyness[sy0:sy1, sx0:sx1]
+    rel_thresh = max(float(np.percentile(safe_busy, 40)), float(np.min(safe_busy)) * 2.0, 6.0)
+    calm_safe = safe_busy <= rel_thresh
+
+    sw = sx1 - sx0
+    sh = sy1 - sy0
+    min_sizes = [(0.30, 0.15), (0.20, 0.10), (0.15, 0.07)]
+
+    zones: list[dict[str, Any]] = []
+    for min_w_pct, min_h_pct in min_sizes:
+        mask = calm_safe.tolist()
+        zones = []
+        min_w_px = max(2, int(round(target_w * min_w_pct)))
+        min_h_px = max(2, int(round(target_h * min_h_pct)))
+
+        for idx in range(n):
+            rect = _maximal_rectangle_on_mask(mask)
+            if rect is None:
+                break
+            rx, ry, rw, rh = rect
+            if rw < min_w_px or rh < min_h_px:
+                break
+
+            gx0, gy0 = sx0 + rx, sy0 + ry
+            gx1, gy1 = gx0 + rw, gy0 + rh
+            mean_rgb_arr = rgb_arr[gy0:gy1, gx0:gx1].mean(axis=(0, 1))
+            mean_rgb = (float(mean_rgb_arr[0]), float(mean_rgb_arr[1]), float(mean_rgb_arr[2]))
+            mean_lum = round(_relative_luminance(mean_rgb), 4)
+            mean_busy = round(float(busyness[gy0:gy1, gx0:gx1].mean()), 2)
+            mean_hex = _rgb_to_hex(mean_rgb)
+            allowed = _zone_allowed_colors(mean_rgb)
+
+            zones.append({
+                "id": chr(ord("A") + idx),
+                "x": round((gx0 / target_w) * 100.0, 2),
+                "y": round((gy0 / target_h) * 100.0, 2),
+                "w": round((rw / target_w) * 100.0, 2),
+                "h": round((rh / target_h) * 100.0, 2),
+                "mean_color": mean_hex,
+                "mean_rgb": mean_rgb,
+                "mean_luminance": mean_lum,
+                "busyness": mean_busy,
+                "allowed_colors": allowed,
+            })
+
+            for r_i in range(ry, min(sh, ry + rh)):
+                for c_i in range(rx, min(sw, rx + rw)):
+                    mask[r_i][c_i] = False
+
+        if zones:
+            break
+
+    zones.sort(key=lambda z: (z["y"], z["x"]))
+    for idx, z in enumerate(zones):
+        z["id"] = chr(ord("A") + idx)
+    return zones
+
+
+def _draw_zones_b64(image_path: Path, zones: list[dict[str, Any]], target_width: int = 768) -> tuple[str, str]:
+    """Downscale image to JPEG with labelled coloured boxes A, B, C drawn for the vision model."""
+    import io
+    from PIL import ImageDraw
+
+    box_colors = {"A": "#00E5FF", "B": "#FFEA00", "C": "#FF4081"}
+    with Image.open(image_path) as im:
+        img = im.convert("RGB")
+        w, h = img.size
+        if w > target_width:
+            img = img.resize((target_width, max(1, round(h * (target_width / w)))), Image.Resampling.LANCZOS)
+        w, h = img.size
+        draw = ImageDraw.Draw(img)
+        for z in zones:
+            color = box_colors.get(z["id"], "#00E5FF")
+            x0 = round(w * z["x"] / 100.0)
+            y0 = round(h * z["y"] / 100.0)
+            x1 = round(w * (z["x"] + z["w"]) / 100.0)
+            y1 = round(h * (z["y"] + z["h"]) / 100.0)
+            draw.rectangle([x0, y0, x1, y1], outline=color, width=4)
+            draw.rectangle([x0, y0, x0 + 28, y0 + 24], fill=color)
+            draw.text((x0 + 8, y0 + 5), z["id"], fill="#000000")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=90)
+    return base64.b64encode(buf.getvalue()).decode("utf-8"), "image/jpeg"
+
+
 def _filter_usable_regions(image_file: Path, raw_regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep scan regions whose pixel stddev is not much busier than the calmest band."""
     if not raw_regions:
@@ -1205,12 +1427,16 @@ def _measure_element_height_pct(
         return (render_px * line_spacing / float(REF_CANVAS.height)) * 100.0
 
 
+_ROLE_IMPORTANCE = {"heading": 3, "title": 3, "subheading": 2, "kicker": 1, "detail": 1}
+
+
 def _fit_and_build_region_elements(
     region: dict[str, Any],
     entries: list[dict[str, Any]],
     heading_font: str,
     body_font: str,
     scene_idx: int,
+    overflow_out: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Stack lines top-to-bottom inside a region, shrinking font sizes if needed to fit."""
     from app.render.text_migrate import (
@@ -1293,18 +1519,34 @@ def _fit_and_build_region_elements(
             break
         heights, total_h_pct = measure_all()
 
+    if total_h_pct > reg_height and overflow_out is not None and len(items) > 1:
+        # Move lowest-importance lines to the next zone until remaining lines fit
+        while total_h_pct > reg_height and len(items) > 1:
+            drop_idx = min(
+                range(len(items)),
+                key=lambda i: (_ROLE_IMPORTANCE.get(items[i]["role"], 1), -i),
+            )
+            dropped_item = items.pop(drop_idx)
+            for idx_e, orig_e in enumerate(entries):
+                if orig_e["id"] == dropped_item["id"]:
+                    overflow_out.append(entries.pop(idx_e))
+                    break
+            heights, total_h_pct = measure_all()
+
     if total_h_pct <= reg_height:
         top_y_pct = reg_top + (reg_height - total_h_pct) / 2.0
     else:
+        print(
+            f"WARNING: scene={scene_idx} zone={region['id']} stack ({total_h_pct:.1f}%) exceeds zone height ({reg_height:.1f}%) at min size; extending downward inside safe area",
+            flush=True,
+        )
         logger.warning(
             "Scene %s region %s stack (%.1f%%) exceeds region height (%.1f%%) at min size; extending inside safe area",
             scene_idx, region["id"], total_h_pct, reg_height,
         )
-        reg_mid = (reg_top + reg_bottom) / 2.0
-        top_y_pct = reg_mid - (total_h_pct / 2.0)
+        top_y_pct = reg_top
         if top_y_pct + total_h_pct > SAFE_MAX_PCT:
-            top_y_pct = SAFE_MAX_PCT - total_h_pct
-        top_y_pct = max(SAFE_MIN_PCT, top_y_pct)
+            top_y_pct = max(SAFE_MIN_PCT, SAFE_MAX_PCT - total_h_pct)
 
     elements: list[dict[str, Any]] = []
     current_y_pct = top_y_pct
@@ -1331,14 +1573,55 @@ def _fit_and_build_region_elements(
     return elements
 
 
+def _save_debug_layout_png(
+    image_path: Path,
+    zones: list[dict[str, Any]],
+    elements: list[dict[str, Any]],
+    invitation_id: str,
+    scene_idx: int,
+) -> None:
+    """Save debug PNG with zone boxes and final text boxes when APP_ENV=development."""
+    from PIL import ImageDraw
+
+    out_dir = Path(__file__).resolve().parent.parent / "debug_layout"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{invitation_id or 'unknown'}_scene{scene_idx}.png"
+    box_colors = {"A": "#00E5FF", "B": "#FFEA00", "C": "#FF4081"}
+
+    with Image.open(image_path) as im:
+        img = im.convert("RGB")
+        w, h = img.size
+        draw = ImageDraw.Draw(img)
+        for z in zones:
+            color = box_colors.get(z["id"], "#00E5FF")
+            x0 = round(w * z["x"] / 100.0)
+            y0 = round(h * z["y"] / 100.0)
+            x1 = round(w * (z["x"] + z["w"]) / 100.0)
+            y1 = round(h * (z["y"] + z["h"]) / 100.0)
+            draw.rectangle([x0, y0, x1, y1], outline=color, width=4)
+            draw.text((x0 + 6, y0 + 4), f"Zone {z['id']}", fill=color)
+        for el in elements:
+            ew = float(el.get("width", 50.0))
+            ex = float(el.get("x", 50.0))
+            ey = float(el.get("y", 50.0))
+            eh = max(3.0, float(el.get("fontSize", 4.0)) * 1.4)
+            x0 = round(w * (ex - ew / 2.0) / 100.0)
+            x1 = round(w * (ex + ew / 2.0) / 100.0)
+            y0 = round(h * (ey - eh / 2.0) / 100.0)
+            y1 = round(h * (ey + eh / 2.0) / 100.0)
+            draw.rectangle([x0, y0, x1, y1], outline="#00FF66", width=2)
+            draw.text((x0 + 4, y0 + 2), str(el.get("id", "")), fill="#00FF66")
+        img.save(out_path, format="PNG")
+
+
 def _build_text_layer_from_scan(
     scene: dict[str, Any],
     inv_input: dict[str, Any],
     image_file: Path,
 ) -> dict[str, Any] | None:
     """
-    Build schemaVersion 2 TextLayer from scene['image_scan'] after checking region calm-ness.
-    Returns None if no scanned regions are usable so caller falls back to _pick_layout.
+    Build schemaVersion 2 TextLayer from scene['image_scan'] using code-detected calm zones.
+    Returns None if no calm zones are usable so caller falls back to _pick_layout.
     """
     scene_idx = scene.get("scene_index", 0)
     lines = _scene_lines(scene)
@@ -1346,29 +1629,13 @@ def _build_text_layer_from_scan(
         return build_text_layer(scene, inv_input, {})
 
     scan = scene.get("image_scan") or {}
-    raw_regions = scan.get("regions") or []
-    usable_regions = _filter_usable_regions(image_file, raw_regions)
-    if not usable_regions:
-        logger.warning("No usable scan regions for scene %s; falling back to _pick_layout", scene_idx)
+    zones = scan.get("zones") or []
+    if not zones:
+        print(f"FALLBACK: scene={scene_idx} reason=no_usable_zones", flush=True)
+        logger.warning("No usable calm zones for scene %s; falling back to _pick_layout", scene_idx)
         return None
 
-    usable_by_id = {r["id"]: r for r in usable_regions}
-    raw_order = [str(r.get("id") or f"r{i + 1}") for i, r in enumerate(raw_regions) if isinstance(r, dict)]
-    raw_bg = {
-        str(r.get("id") or f"r{i + 1}"): str(r.get("background") or "").strip().lower()
-        for i, r in enumerate(raw_regions) if isinstance(r, dict)
-    }
-
-    def resolve_region(requested_id: str) -> tuple[dict[str, Any], bool]:
-        if requested_id in usable_by_id:
-            return usable_by_id[requested_id], False
-        if requested_id in raw_order:
-            start = raw_order.index(requested_id)
-            for offset in range(1, len(raw_order)):
-                cand_id = raw_order[(start + offset) % len(raw_order)]
-                if cand_id in usable_by_id:
-                    return usable_by_id[cand_id], raw_bg.get(requested_id) != usable_by_id[cand_id]["background"]
-        return usable_regions[0], True
+    zones_by_id = {z["id"]: z for z in zones}
 
     scan_by_idx: dict[int, dict[str, Any]] = {}
     for item in scan.get("lines") or []:
@@ -1381,12 +1648,14 @@ def _build_text_layer_from_scan(
         if 0 <= li < len(lines) and li not in scan_by_idx:
             scan_by_idx[li] = item
 
-    grouped: dict[str, list[dict[str, Any]]] = {r["id"]: [] for r in usable_regions}
+    grouped: dict[str, list[dict[str, Any]]] = {z["id"]: [] for z in zones}
+    assign_pairs: list[str] = []
     for li, orig in enumerate(lines):
         role = str(orig.get("role") or "detail").lower()
         sl = scan_by_idx.get(li) or {}
-        req_rid = str(sl.get("region_id") or "")
-        region, bg_changed = resolve_region(req_rid)
+        req_zid = str(sl.get("zone_id") or sl.get("region_id") or "").strip().upper()
+        zone = zones_by_id.get(req_zid, zones[0])
+        assign_pairs.append(f"{li}->{zone['id']}")
 
         default_size = _ROLE_SIZE_DEFAULTS.get(role, 3.6)
         try:
@@ -1404,9 +1673,11 @@ def _build_text_layer_from_scan(
             weight = 700 if role in ("heading", "title", "subheading") else 400
 
         uppercase = bool(sl.get("uppercase", role == "kicker"))
-        color = region["text_color"] if bg_changed else _normalize_hex_color(sl.get("color"), region["text_color"])
+        mean_rgb = tuple(zone.get("mean_rgb") or _hex_to_rgb(zone.get("mean_color", "#000000")))
+        allowed_colors = zone.get("allowed_colors") or ["#FAF6EE", "#292524"]
+        color = _enforce_zone_color(sl.get("color"), mean_rgb, allowed_colors)
 
-        grouped[region["id"]].append({
+        grouped[zone["id"]].append({
             "line_index": li,
             "id": orig["id"],
             "role": role,
@@ -1418,21 +1689,38 @@ def _build_text_layer_from_scan(
             "uppercase": uppercase,
         })
 
+    print(f"ASSIGN: scene={scene_idx} {' '.join(assign_pairs)}", flush=True)
+
     heading_font = inv_input.get("heading_font") or inv_input.get("headingFont") or "Playfair Display"
     body_font = inv_input.get("body_font") or inv_input.get("bodyFont") or "Cormorant Garamond"
 
     elements: list[dict[str, Any]] = []
-    for region in usable_regions:
-        entries = grouped.get(region["id"]) or []
+    for z_idx, zone in enumerate(zones):
+        entries = grouped.get(zone["id"]) or []
         if not entries:
             continue
         entries.sort(key=lambda e: e["line_index"])
-        elements.extend(_fit_and_build_region_elements(region, entries, heading_font, body_font, scene_idx))
+        has_next = z_idx + 1 < len(zones)
+        overflow: list[dict[str, Any]] | None = [] if has_next else None
+        elements.extend(_fit_and_build_region_elements(zone, entries, heading_font, body_font, scene_idx, overflow_out=overflow))
+        if overflow and has_next:
+            next_zone = zones[z_idx + 1]
+            next_rgb = tuple(next_zone.get("mean_rgb") or _hex_to_rgb(next_zone.get("mean_color", "#000000")))
+            next_allowed = next_zone.get("allowed_colors") or ["#FAF6EE", "#292524"]
+            for ov in overflow:
+                ov["color"] = _enforce_zone_color(ov["color"], next_rgb, next_allowed)
+            grouped[next_zone["id"]].extend(overflow)
 
-    first_region = usable_regions[0]
+    first_zone = zones[0]
+    first_color = (first_zone.get("allowed_colors") or ["#FAF6EE"])[0]
     first_align = elements[0]["alignment"] if elements else "center"
-    avg_y = sum(r["y"] + r["h"] / 2.0 for r in usable_regions) / len(usable_regions)
+    avg_y = sum(z["y"] + z["h"] / 2.0 for z in zones) / len(zones)
     placement = "top" if avg_y < 38.0 else "bottom" if avg_y > 62.0 else "center"
+
+    print(
+        f"TEXT_LAYER: scene={scene_idx} elements={len(elements)} placement={placement} align={first_align}",
+        flush=True,
+    )
 
     return {
         "schemaVersion": 2,
@@ -1441,7 +1729,7 @@ def _build_text_layer_from_scan(
         "headingFont": heading_font,
         "bodyFont": body_font,
         "fontSize": 22,
-        "color": first_region["text_color"],
+        "color": first_color,
         "alignment": first_align,
         "placement": placement,
         "xOffset": 0,
@@ -1454,29 +1742,55 @@ def _build_text_layer_from_scan(
 # ── Node 5: scan_image_scene & layout_text ───────────────────────────────────
 
 def _scan_scene_image(scene: dict[str, Any], image_abs_path: Path) -> tuple[dict[str, Any] | None, bool, bool]:
-    """Run vision scan on one scene image. Returns (image_scan_or_None, reasoning_used, retry_used)."""
+    """Run calm-zone detection + vision assignment on one scene image."""
     idx = scene.get("scene_index", 0)
     lines = _scene_lines(scene)
     if not lines:
         logger.info("Skipping image scan for scene %s (no text lines)", idx)
         return None, False, False
 
+    try:
+        zones = find_calm_zones(image_abs_path, n=3)
+    except Exception as exc:
+        print(f"ZONES_FAILED: scene={idx} {type(exc).__name__}: {exc}", flush=True)
+        return None, False, False
+
+    if not zones:
+        print(f"ZONES_EMPTY: scene={idx} no usable calm zones found", flush=True)
+        return None, False, False
+
+    zone_summary = " ".join(
+        f"{z['id']}({z['x']:.1f},{z['y']:.1f},{z['w']:.1f},{z['h']:.1f},{z['busyness']:.1f})"
+        for z in zones
+    )
+    print(f"ZONES: scene={idx} {zone_summary}", flush=True)
+
+    prompt_zones = [
+        {"id": z["id"], "allowed_colors": z["allowed_colors"]}
+        for z in zones
+    ]
     prompt_lines = [
-        {"line_index": i, "role": line["role"], "text": line["text"]}
+        {
+            "line_index": i,
+            "text": line["text"],
+            "importance": line.get("role") or "detail",
+            "note": line.get("note") or "",
+        }
         for i, line in enumerate(lines)
     ]
     prompt = SCAN_AND_LAYOUT.format(
         scene_role=scene.get("scene_role") or "identity",
         scene_purpose=scene.get("scene_purpose") or "",
+        zones_json=json.dumps(prompt_zones, ensure_ascii=False, indent=2),
         lines_json=json.dumps(prompt_lines, ensure_ascii=False, indent=2),
     )
 
-    image_b64, mime = _downscale_image_b64(image_abs_path, target_width=768)
+    image_b64, mime = _draw_zones_b64(image_abs_path, zones, target_width=768)
     raw, reasoning_used, retry_used = _scan_llm_json(prompt, image_b64, mime, SCAN_LAYOUT_SCHEMA)
     image_scan = {
         "description": str(raw.get("description") or "").strip(),
-        "regions": [r for r in (raw.get("regions") or []) if isinstance(r, dict)][:3],
-        "motion_candidates": [m for m in (raw.get("motion_candidates") or []) if isinstance(m, dict)],
+        "zones": zones,
+        "motion_candidates": [str(m) for m in (raw.get("motion_candidates") or []) if m],
         "lines": [l for l in (raw.get("lines") or []) if isinstance(l, dict)],
     }
     return image_scan, reasoning_used, retry_used
@@ -1500,18 +1814,32 @@ def scan_and_build_text_layer(
                 "AI scan skipped/empty for scene %s; falling back to classic layout (model=%s, reasoning_used=%s)",
                 idx, SCAN_LLM_MODEL, reasoning_used,
             )
+            if STRICT_TEST_MODE:
+                raise RuntimeError(f"AI scan skipped/empty for scene {idx}")
             return None, None
         text_layer = _build_text_layer_from_scan({**scene, "image_scan": image_scan}, inv_input, image_abs_path)
+        if text_layer and os.environ.get("APP_ENV", "").strip().lower() == "development":
+            inv_id = str(inv_input.get("invitation_id") or inv_input.get("id") or "dev")
+            _save_debug_layout_png(
+                image_abs_path,
+                image_scan.get("zones") or [],
+                text_layer.get("elements") or [],
+                inv_id,
+                idx,
+            )
         logger.info(
             "AI scan + layout succeeded for scene %s (model=%s, reasoning_used=%s, retry_used=%s)",
             idx, SCAN_LLM_MODEL, reasoning_used, retry_used,
         )
         return text_layer, image_scan
     except Exception as exc:
+        print(f"SCAN_EXCEPTION: scene={idx} {type(exc).__name__}: {exc}", flush=True)
         logger.warning(
             "AI scan + layout failed for scene %s; falling back to classic layout (model=%s, reasoning_used=%s, error=%s)",
             idx, SCAN_LLM_MODEL, reasoning_used, exc,
         )
+        if STRICT_TEST_MODE:
+            raise RuntimeError(f"AI scan + layout failed for scene {idx}: {type(exc).__name__}: {exc}") from exc
         return None, None
 
 

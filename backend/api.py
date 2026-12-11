@@ -202,6 +202,32 @@ def _on_startup() -> None:
     create_tables()
     from credits import sweep_stuck_generating_scenes
     sweep_stuck_generating_scenes()
+    import config as app_config
+    print(
+        f"MODES planner={app_config.SCENE_PLANNER_MODE} "
+        f"scan={app_config.SCAN_LAYOUT_MODE} "
+        f"video={app_config.VIDEO_PROMPT_MODE} "
+        f"planner_model={app_config.PLANNER_LLM_MODEL} "
+        f"scan_model={app_config.SCAN_LLM_MODEL} "
+        f"story_default=n/a "
+        f"strict_test_mode={int(app_config.STRICT_TEST_MODE)}",
+        flush=True,
+    )
+
+
+if os.environ.get("APP_ENV", "").strip().lower() == "development":
+    @app.get("/api/debug/modes")
+    def debug_modes() -> dict[str, Any]:
+        import config as app_config
+        return {
+            "planner": app_config.SCENE_PLANNER_MODE,
+            "scan": app_config.SCAN_LAYOUT_MODE,
+            "video": app_config.VIDEO_PROMPT_MODE,
+            "planner_model": app_config.PLANNER_LLM_MODEL,
+            "scan_model": app_config.SCAN_LLM_MODEL,
+            "story_default": "n/a",
+            "strict_test_mode": app_config.STRICT_TEST_MODE,
+        }
 
 # ── CORS ───────────────────────────────────────────────────────────────────────
 _raw_origins = os.environ.get("FRONTEND_ORIGIN", "")
@@ -524,6 +550,12 @@ def run_create_scenes_task(invitation_id: str, inv_input: dict[str, Any]) -> Non
         split_res = split_scenes({"invitation_id": invitation_id, "input": llm_input})
         st = load_state(invitation_id)
         scenes = st["scenes"]
+        has_text_blocks = any(bool(sc.get("text_blocks")) for sc in scenes)
+        planner_status = split_res.get("_planner_status", "unknown")
+        print(
+            f"PLANNER: {planner_status} (scenes={len(scenes)}, has_text_blocks={has_text_blocks})",
+            flush=True,
+        )
 
         bible_res = style_bible({"invitation_id": invitation_id, "input": llm_input})
         st = load_state(invitation_id)
@@ -587,27 +619,38 @@ def _generate_and_layout_single_scene(
 
         text_layer = None
         image_scan = None
-        if getattr(app_config, "SCAN_LAYOUT_MODE", "classic") == "ai":
+        scan_mode = getattr(app_config, "SCAN_LAYOUT_MODE", "classic")
+        if scan_mode == "ai":
             text_layer, image_scan = scan_and_build_text_layer(
                 {**scene, "image_path": img_rel},
                 inv_input,
                 out,
             )
 
-        if text_layer is None:
+        if text_layer is not None and image_scan is not None:
+            regions = len(image_scan.get("regions") or image_scan.get("calm_regions") or [])
+            lines = len(text_layer.get("lines") or [])
+            print(f"[{invitation_id}] scene={idx} SCAN: ran (regions={regions}, lines={lines})", flush=True)
+            print(f"[{invitation_id}] scene={idx} TEXT_LAYER: from_scan", flush=True)
+        else:
             existing_tl = scene.get("text_layer")
+            if scan_mode == "ai":
+                print(f"[{invitation_id}] scene={idx} SCAN: fallback (scan returned empty or failed)", flush=True)
+            elif existing_tl:
+                print(f"[{invitation_id}] scene={idx} SCAN: skipped (existing text layer kept)", flush=True)
+            else:
+                print(f"[{invitation_id}] scene={idx} SCAN: skipped (mode classic)", flush=True)
             if existing_tl:
                 text_layer = migrate_text_layer(existing_tl)
             else:
                 text_layer = build_text_layer({**scene, "image_path": img_rel}, inv_input, {})
+            print(f"[{invitation_id}] scene={idx} TEXT_LAYER: classic_default", flush=True)
 
         update_kwargs: dict[str, Any] = {
             "image_path": img_rel,
             "text_layer": text_layer,
             "status": "done",
         }
-        if image_scan is not None:
-            update_kwargs["image_scan"] = image_scan
 
         update_scene(invitation_id, idx, **update_kwargs)
         return idx, True, _file_to_b64(out)

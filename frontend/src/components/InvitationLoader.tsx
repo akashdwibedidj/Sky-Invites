@@ -29,7 +29,7 @@ export const InvitationLoader: React.FC = () => {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [generatingMsg, setGeneratingMsg] = useState('');
-  const fetchedRef = useRef(false);
+  const fetchedForIdRef = useRef<string | null>(null);
 
   const isGeneratingRoute = location.pathname.endsWith('/generating');
 
@@ -55,9 +55,9 @@ export const InvitationLoader: React.FC = () => {
       return;
     }
 
-    // Guard: only fetch once per mount
-    if (fetchedRef.current) return;
-    fetchedRef.current = true;
+    // Guard: only fetch once per id
+    if (fetchedForIdRef.current === id) return;
+    fetchedForIdRef.current = id;
 
     let cancelled = false;
 

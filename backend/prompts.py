@@ -140,32 +140,21 @@ IMAGE_CLOSING = (
 # ── Graph 1 · scan_image_scene ───────────────────────────────────────────────
 
 SCAN_AND_LAYOUT = """
-You are the designer of an Indian-style invitation. You see one invitation artwork page (no text in it yet) and the text that must go on it (scene role: {scene_role}, purpose: {scene_purpose}).
+You see an invitation artwork with calm zones A, B, C marked as boxes. Assign every text block to one zone, in reading order, so the layout looks like a real Indian invitation. Names and the main function are biggest; main venue bigger than secondary venues; parents' lines smaller. Choose size level, alignment, weight and one colour from that zone's allowed colours. Do not change the text. You may split blocks across zones. Also describe the image briefly and list elements that could gently move in a video (names only).
 
-First describe the image briefly.
-Find up to 3 calm, low-detail areas where text can be placed comfortably (give each as x, y as the top-left corner and w, h as width and height in percent 0 to 100 of the image, plus whether the background there is "light" or "dark" and the best text colour as a 6-digit hex like #FAF6EE or #292524).
-Note elements visible in the artwork that could gently move in a video (with element name and top-left x, y, w, h in percent).
+Scene role: {scene_role}, purpose: {scene_purpose}.
 
-Then place the text:
-- Assign every given text line (by its line_index) to one of the calm areas (region_id).
-- Choose its size_pct (percent of frame width, between 2.5 and 12), alignment ("left", "center", or "right"), color (hex with strong readability against that area), weight (400 or 700), and uppercase (true or false) so the hierarchy looks like a real invitation:
-  - Names and the main function should be biggest.
-  - The main venue should be bigger than secondary venues.
-  - Details and parents' lines should be smaller.
-  - If there are many lines, make the less important lines smaller so everything fits cleanly.
-- Reference role size presets (percent of frame width): kicker ~3.0, heading ~7.0, subheading ~4.5, detail ~3.6.
-- Everything must be readable on the artwork.
-- Do not change, translate, shorten or reorder the given text.
+Calm zones and their allowed text colours (JSON):
+{zones_json}
 
-Given text lines (JSON):
+Given text blocks (JSON):
 {lines_json}
 
 Output ONLY strict JSON matching:
 {{
   "description": "brief description of the artwork",
-  "regions": [{{"id": "r1", "x": 10, "y": 12, "w": 80, "h": 28, "background": "dark", "text_color": "#FAF6EE"}}],
-  "motion_candidates": [{{"element": "candle flame", "x": 15, "y": 70, "w": 8, "h": 10}}],
-  "lines": [{{"line_index": 0, "region_id": "r1", "size_pct": 7.0, "alignment": "center", "color": "#FAF6EE", "weight": 700, "uppercase": false}}]
+  "motion_candidates": ["candle flame", "loose petals"],
+  "lines": [{{"line_index": 0, "zone_id": "A", "size_pct": 7.0, "alignment": "center", "color": "#FAF6EE", "weight": 700, "uppercase": false}}]
 }}
 """.strip()
 

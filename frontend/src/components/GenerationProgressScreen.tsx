@@ -68,7 +68,7 @@ export const GenerationProgressScreen: React.FC = () => {
     needed?: number;
     available?: number;
   } | null>(null);
-  const { activeInvitation, setActiveScenes, updateScene, updateActiveStatus, navigateTo } = useInvitations();
+  const { activeInvitation, setInvitationId, setActiveScenes, updateScene, updateActiveStatus, navigateTo } = useInvitations();
   const [nodes, setNodes] = useState<AgentPipelineNode[]>(INITIAL_NODES);
   const [sceneChips, setSceneChips] = useState<Scene[]>([]);
   const [isFinished, setIsFinished] = useState(false);
@@ -142,6 +142,10 @@ export const GenerationProgressScreen: React.FC = () => {
         );
         const generatedScenes = await createScenes(activeInvitation);
         if (!isMountedRef.current) return;
+        const backendInvId = generatedScenes[0]?.invitation_id;
+        if (backendInvId) {
+          setInvitationId(backendInvId);
+        }
         setSceneChips(generatedScenes);
         updateNode(
           'scene-splitter',

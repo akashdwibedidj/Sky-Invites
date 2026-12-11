@@ -204,16 +204,20 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const setActiveScenes = useCallback(
     (scenes: Scene[], status?: Invitation['status']) => {
+      const invId = scenes[0]?.invitation_id;
       updateActiveInvitation((inv) => {
-        const invId = scenes[0]?.invitation_id || inv.invitation_id || inv.id;
+        const resolvedId = invId || inv.invitation_id || inv.id;
         return {
           ...inv,
-          id: invId,
-          invitation_id: invId,
+          id: resolvedId,
+          invitation_id: resolvedId,
           status: status ?? inv.status,
           scenes,
         };
       });
+      if (invId) {
+        setActiveInvitationId(invId);
+      }
       if (scenes.length > 0) {
         setSelectedSceneId((prev) =>
           prev && scenes.some((s) => s.id === prev) ? prev : scenes[0].id

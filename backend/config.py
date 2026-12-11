@@ -18,6 +18,9 @@ SCENE_PLANNER_MODE = _raw_scene_planner_mode if _raw_scene_planner_mode in ("ai"
 PLANNER_LLM_MODEL = "gpt-6.1-terra"
 PLANNER_REASONING_EFFORT = os.environ.get("PLANNER_REASONING_EFFORT", "medium").strip().lower() or "medium"
 
+# Strict test mode: fail visibly instead of silently falling back to classic
+STRICT_TEST_MODE = os.environ.get("STRICT_TEST_MODE", "").strip() == "1"
+
 # Used for AI image scan + text layout (when SCAN_LAYOUT_MODE == "ai")
 _raw_scan_layout_mode = os.environ.get("SCAN_LAYOUT_MODE", "classic").strip().lower()
 SCAN_LAYOUT_MODE = _raw_scan_layout_mode if _raw_scan_layout_mode in ("ai", "classic") else "classic"
