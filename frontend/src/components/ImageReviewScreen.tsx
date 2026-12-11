@@ -43,6 +43,7 @@ export const ImageReviewScreen: React.FC = () => {
 
   const { refreshCredits } = useAuth();
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [addLevel, setAddLevel] = useState<TextLevel>('detail');
   const [history, setHistory] = useState<{ past: TextElement[][]; future: TextElement[][] }>({
     past: [],
@@ -519,8 +520,30 @@ export const ImageReviewScreen: React.FC = () => {
                 editableText
                 showSafeFrameHint
                 selectedLineId={selectedLineId}
-                onSelectLine={(id) => setSelectedLineId(id)}
-                onDeselect={() => setSelectedLineId(null)}
+                selectedElementIds={selectedElementIds}
+                onSelectLine={(id, shiftKey) => {
+                  if (shiftKey) {
+                    setSelectedElementIds((prev) => {
+                      const base = prev.length > 0 ? prev : selectedLineId ? [selectedLineId] : [];
+                      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+                    });
+                    setSelectedLineId(id);
+                  } else if (selectedElementIds.length > 1 && selectedElementIds.includes(id)) {
+                    // Keep multi-selection intact when clicking an already-selected element to drag the group
+                    setSelectedLineId(id);
+                  } else {
+                    setSelectedLineId(id);
+                    setSelectedElementIds([]);
+                  }
+                }}
+                onSelectElements={(ids) => {
+                  setSelectedElementIds(ids);
+                  setSelectedLineId(ids.length > 0 ? ids[0] : null);
+                }}
+                onDeselect={() => {
+                  setSelectedLineId(null);
+                  setSelectedElementIds([]);
+                }}
                 onUpdateElement={(elementId, updater) =>
                   updateSceneTextLayer(activeScene.id, (layer) => ({
                     ...layer,
@@ -658,8 +681,12 @@ export const ImageReviewScreen: React.FC = () => {
                 <ElementToolbar
                   element={selectedEl}
                   onUpdate={(updater) => {
+                    const targetIds =
+                      selectedElementIds.length > 1 && selectedElementIds.includes(selectedEl.id)
+                        ? selectedElementIds
+                        : [selectedEl.id];
                     const nextElements = (activeScene.textLayer.elements || []).map((el) =>
-                      el.id === selectedEl.id ? updater(el) : el
+                      targetIds.includes(el.id) ? updater(el) : el
                     );
                     updateSceneTextLayer(activeScene.id, (layer) => ({
                       ...layer,
@@ -687,11 +714,16 @@ export const ImageReviewScreen: React.FC = () => {
                     setSelectedLineId(copy.id);
                   }}
                   onDelete={() => {
+                    const targetIds =
+                      selectedElementIds.length > 1 && selectedElementIds.includes(selectedEl.id)
+                        ? selectedElementIds
+                        : [selectedEl.id];
                     updateSceneTextLayer(activeScene.id, (layer) => ({
                       ...layer,
-                      elements: (layer.elements || []).filter((el) => el.id !== selectedEl.id),
+                      elements: (layer.elements || []).filter((el) => !targetIds.includes(el.id)),
                     }));
                     setSelectedLineId(null);
+                    setSelectedElementIds([]);
                   }}
                 />
               );

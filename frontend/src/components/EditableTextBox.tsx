@@ -13,7 +13,7 @@ interface EditableTextBoxProps {
   editable: boolean;
   isSelected: boolean;
   isEditing: boolean;
-  onSelect: () => void;
+  onSelect: (shiftKey?: boolean) => void;
   onStartEdit: () => void;
   onFinishEdit: (newText: string) => void;
   onChangePosition: (x: number, y: number, snappedCenter: boolean) => void;
@@ -83,7 +83,7 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
   const handlePointerDownMove = (e: React.PointerEvent) => {
     if (!editable || isEditing) return;
     e.stopPropagation();
-    onSelect();
+    onSelect(e.shiftKey);
     if (e.detail >= 2) {
       onStartEdit();
       return;
@@ -174,7 +174,6 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
         onClick={(e) => {
           if (editable) {
             e.stopPropagation();
-            onSelect();
           }
         }}
         initial={

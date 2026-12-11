@@ -75,7 +75,7 @@ interface InvitationContextValue {
 const InvitationContext = createContext<InvitationContextValue | null>(null);
 
 export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [invitations, setInvitations] = useState<Invitation[]>(MOCK_INVITATIONS);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [isLoadingDashboard, setIsLoadingDashboard] = useState<boolean>(true);
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);

@@ -25,7 +25,9 @@ interface PhoneFrameProps {
   onUpdateElement?: (elementId: string, updater: (el: TextElement) => TextElement) => void;
   onCommitElement?: () => void;
   selectedLineId?: string | null;
-  onSelectLine?: (lineId: string) => void;
+  selectedElementIds?: string[];
+  onSelectLine?: (lineId: string, shiftKey?: boolean) => void;
+  onSelectElements?: (ids: string[]) => void;
   onDeselect?: () => void;
   onAutoColorDetected?: (color: string) => void;
   playbackTrigger?: number;
@@ -277,7 +279,9 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   onUpdateElement,
   onCommitElement,
   selectedLineId = null,
+  selectedElementIds = [],
   onSelectLine,
+  onSelectElements,
   onDeselect,
   onAutoColorDetected,
   playbackTrigger = 0,
@@ -289,6 +293,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [editingElementId, setEditingElementId] = useState<string | null>(null);
   const [showCenterSnap, setShowCenterSnap] = useState(false);
+  const [marquee, setMarquee] = useState<{ startX: number; startY: number; curX: number; curY: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{
     pointerX: number;
@@ -438,14 +443,70 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
       {/* Layer 3: Independent Editable Text Overlay Layer */}
       {textLayer.schemaVersion === 2 && textLayer.elements && textLayer.elements.length > 0 ? (
         <div
-          onClick={() => {
-            setEditingElementId(null);
-            onDeselect?.();
-          }}
           className={`absolute inset-0 z-30 overflow-hidden ${
             editableText ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
+          onPointerDown={(e) => {
+            if (!editableText || e.target !== e.currentTarget) return;
+            setEditingElementId(null);
+            const rect = e.currentTarget.getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * 100;
+            const y = ((e.clientY - rect.top) / rect.height) * 100;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setMarquee({ startX: x, startY: y, curX: x, curY: y });
+          }}
+          onPointerMove={(e) => {
+            if (!marquee) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+            const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+            setMarquee((prev) => (prev ? { ...prev, curX: x, curY: y } : null));
+          }}
+          onPointerUp={(e) => {
+            if (!marquee) return;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+            const minX = Math.min(marquee.startX, marquee.curX);
+            const maxX = Math.max(marquee.startX, marquee.curX);
+            const minY = Math.min(marquee.startY, marquee.curY);
+            const maxY = Math.max(marquee.startY, marquee.curY);
+            const isClick = maxX - minX < 1.5 && maxY - minY < 1.5;
+            setMarquee(null);
+            if (isClick) {
+              onSelectElements?.([]);
+              onDeselect?.();
+              return;
+            }
+            const matched = (textLayer.elements ?? [])
+              .filter((el) => {
+                const halfW = (el.width || 40) / 2;
+                const halfH = Math.max(3, (el.fontSize || 4) * 1.2);
+                const elMinX = el.x - halfW;
+                const elMaxX = el.x + halfW;
+                const elMinY = el.y - halfH;
+                const elMaxY = el.y + halfH;
+                return elMaxX >= minX && elMinX <= maxX && elMaxY >= minY && elMinY <= maxY;
+              })
+              .map((el) => el.id);
+            onSelectElements?.(matched);
+            if (matched.length === 0) {
+              onDeselect?.();
+            }
+          }}
         >
+          {marquee && (
+            <div
+              className="pointer-events-none absolute z-50 border-2 border-[#0E7490] bg-[#0E7490]/15 rounded-xs"
+              style={{
+                left: `${Math.min(marquee.startX, marquee.curX)}%`,
+                top: `${Math.min(marquee.startY, marquee.curY)}%`,
+                width: `${Math.abs(marquee.curX - marquee.startX)}%`,
+                height: `${Math.abs(marquee.curY - marquee.startY)}%`,
+              }}
+              aria-hidden="true"
+            />
+          )}
           {showCenterSnap && (
             <div
               className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#B88B58]/80 z-40"
@@ -462,14 +523,14 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
               animation={textLayer.animation}
               playbackTrigger={playbackTrigger}
               editable={editableText}
-              isSelected={selectedLineId === el.id}
+              isSelected={selectedLineId === el.id || selectedElementIds.includes(el.id)}
               isEditing={editingElementId === el.id}
               containerRef={containerRef}
-              onSelect={() => {
+              onSelect={(shiftKey) => {
                 if (editingElementId && editingElementId !== el.id) {
                   setEditingElementId(null);
                 }
-                onSelectLine?.(el.id);
+                onSelectLine?.(el.id, shiftKey);
               }}
               onStartEdit={() => {
                 onSelectLine?.(el.id);
@@ -504,7 +565,19 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
               onChangePosition={(x, y, snappedCenter) => {
                 setShowCenterSnap(snappedCenter);
                 if (!onUpdateElement) return;
-                onUpdateElement(el.id, (prev) => ({ ...prev, x, y }));
+                if (selectedElementIds.length > 1 && selectedElementIds.includes(el.id)) {
+                  const dx = x - el.x;
+                  const dy = y - el.y;
+                  selectedElementIds.forEach((id) => {
+                    onUpdateElement(id, (prev) => ({
+                      ...prev,
+                      x: Math.max(4, Math.min(96, prev.x + dx)),
+                      y: Math.max(4, Math.min(96, prev.y + dy)),
+                    }));
+                  });
+                } else {
+                  onUpdateElement(el.id, (prev) => ({ ...prev, x, y }));
+                }
               }}
               onChangeWidth={(width) => {
                 if (!onUpdateElement) return;

@@ -13,6 +13,31 @@ from .schema import Canvas
 from .text_layer import render_layer
 
 
+def _hex_luminance(hex_color: str) -> float:
+    """Return relative luminance (0.0-1.0) for a #RRGGBB hex color."""
+    c = hex_color.lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    if len(c) != 6:
+        return 1.0
+    r, g, b = int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _region_luminance(img: Image.Image, cx: float, cy: float, w: float, h: float) -> float:
+    """Return average relative luminance (0.0-1.0) of a region on the page."""
+    left = max(0, int(cx - w / 2))
+    top = max(0, int(cy - h / 2))
+    right = min(img.width, int(cx + w / 2))
+    bottom = min(img.height, int(cy + h / 2))
+    if right <= left or bottom <= top:
+        return 0.5
+    crop = img.crop((left, top, right, bottom)).convert("RGB").resize((16, 16))
+    pixels = list(crop.getdata())
+    total = sum(0.2126 * (r / 255.0) + 0.7152 * (g / 255.0) + 0.0722 * (b / 255.0) for r, g, b in pixels)
+    return total / max(1, len(pixels))
+
+
 def render_invitation_pdf(
     invitation_id: str,
     frontend_scenes: list[dict[str, Any]],
@@ -39,6 +64,20 @@ def render_invitation_pdf(
 
             layers = build_scene_layers(sc, f"s{idx + 1}")
             for layer in layers:
+                bg_lum = _region_luminance(
+                    page,
+                    layer.x * canvas.width,
+                    layer.y * canvas.height,
+                    layer.max_width * canvas.width,
+                    max(80.0, layer.size * 2.0),
+                )
+                fg_lum = _hex_luminance(layer.color)
+                # Ensure readable contrast if default white text sits on a bright background (or vice versa)
+                if bg_lum > 0.65 and fg_lum > 0.65:
+                    layer.color = "#2B1D14"
+                elif bg_lum < 0.30 and fg_lum < 0.30:
+                    layer.color = "#FFFFFF"
+
                 rl = render_layer(layer, canvas, work_dir)
                 with Image.open(rl.png) as layer_img:
                     page.alpha_composite(layer_img.convert("RGBA"), dest=(rl.x, rl.y))

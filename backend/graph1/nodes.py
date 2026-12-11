@@ -38,6 +38,7 @@ from config import (
     SCENE_PLANNER_MODE,
     SCAN_LLM_MODEL,
     SCAN_REASONING_EFFORT,
+    LAYOUT_REVIEW_MODE,
     IMAGE_MODEL,
     IMAGE_SIZE,
     IMAGE_FINAL_SIZE,
@@ -467,11 +468,37 @@ def build_lines_from_text_data(text_data: dict[str, Any], scene_index: int) -> l
             lines.append({"id": f"l-{scene_index}-{suffix}", "role": role, "text": v})
 
     add("kicker", "kicker", text_data.get("kicker"))
-    add("heading", "heading", text_data.get("heading"))
-    add("subheading", "subheading", text_data.get("subheading"))
-    for i, body in enumerate(text_data.get("body_lines") or []):
-        add(f"body-{i}", "detail", body)
-    for i, detail in enumerate(text_data.get("details") or []):
+
+    heading_val = str(text_data.get("heading") or "").strip()
+    body_list = [str(b or "").strip() for b in (text_data.get("body_lines") or []) if str(b or "").strip()]
+    detail_list = [str(d or "").strip() for d in (text_data.get("details") or []) if str(d or "").strip()]
+
+    # Split "Bride & Groom" into separate lines and place "Daughter of..." / "Son of..." under each
+    couple_match = re.match(r"^(.+?)\s*&\s*(.+)$", heading_val)
+    if couple_match:
+        bride_name = couple_match.group(1).strip()
+        groom_name = couple_match.group(2).strip()
+        daughter_lines = [b for b in body_list if b.lower().startswith("daughter of")]
+        son_lines = [b for b in body_list if b.lower().startswith("son of")]
+        remaining_body = [b for b in body_list if b not in daughter_lines and b not in son_lines]
+
+        add("heading-bride", "heading", bride_name)
+        for i, dl in enumerate(daughter_lines):
+            add(f"bride-parents-{i}", "detail", dl)
+        add("heading-amp", "subheading", "&")
+        add("heading-groom", "heading", groom_name)
+        for i, sl in enumerate(son_lines):
+            add(f"groom-parents-{i}", "detail", sl)
+        add("subheading", "subheading", text_data.get("subheading"))
+        for i, body in enumerate(remaining_body):
+            add(f"body-{i}", "detail", body)
+    else:
+        add("heading", "heading", heading_val)
+        add("subheading", "subheading", text_data.get("subheading"))
+        for i, body in enumerate(body_list):
+            add(f"body-{i}", "detail", body)
+
+    for i, detail in enumerate(detail_list):
         add(f"detail-{i}", "detail", detail)
 
     date_val = str(text_data.get("date") or "").strip()
@@ -1135,7 +1162,7 @@ def _wcag_contrast(c1: tuple[float, float, float], c2: tuple[float, float, float
 def _zone_allowed_colors(mean_rgb: tuple[float, float, float]) -> list[str]:
     """Return 2-3 WCAG >= 4.5 text colours (light, dark, optional warm accent) against mean_rgb."""
     light_candidates = ["#FAF6EE", "#FFFFFF"]
-    dark_candidates = ["#292524", "#111111"]
+    dark_candidates = ["#292524", "#5C1626", "#1B2A4A", "#3B2314"]
     accent_candidates = ["#6B1D2F", "#D4AF37", "#5C1626", "#C9A227"]
 
     allowed: list[str] = []
@@ -1154,7 +1181,7 @@ def _zone_allowed_colors(mean_rgb: tuple[float, float, float]) -> list[str]:
 
     if not allowed:
         lum = _relative_luminance(mean_rgb)
-        allowed.append("#111111" if lum > 0.179 else "#FFFFFF")
+        allowed.append("#292524" if lum > 0.179 else "#FFFFFF")
     return allowed
 
 
@@ -1573,6 +1600,93 @@ def _fit_and_build_region_elements(
     return elements
 
 
+def _load_preview_font(size_px: int, bold: bool = False):
+    """Load a TrueType font scaled to size_px, falling back to Pillow's default font."""
+    from PIL import ImageFont
+
+    candidates = (
+        ["arialbd.ttf", "DejaVuSans-Bold.ttf", "segoeuib.ttf"]
+        if bold
+        else ["arial.ttf", "DejaVuSans.ttf", "segoeui.ttf"]
+    )
+    for name in candidates:
+        try:
+            return ImageFont.truetype(name, max(10, size_px))
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=max(10, size_px))
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _render_layout_preview_image(
+    image_path: Path,
+    zones: list[dict[str, Any]],
+    elements: list[dict[str, Any]],
+    draw_zones: bool = True,
+) -> Image.Image:
+    """Render zone boxes and actual text elements (text, size, colour, alignment) onto the scene image."""
+    from PIL import ImageDraw
+
+    box_colors = {"A": "#00E5FF", "B": "#FFEA00", "C": "#FF4081"}
+    with Image.open(image_path) as im:
+        img = im.convert("RGB")
+        w, h = img.size
+        draw = ImageDraw.Draw(img)
+        if draw_zones:
+            for z in zones:
+                color = box_colors.get(z["id"], "#00E5FF")
+                x0 = round(w * z["x"] / 100.0)
+                y0 = round(h * z["y"] / 100.0)
+                x1 = round(w * (z["x"] + z["w"]) / 100.0)
+                y1 = round(h * (z["y"] + z["h"]) / 100.0)
+                draw.rectangle([x0, y0, x1, y1], outline=color, width=3)
+                draw.text((x0 + 6, y0 + 4), f"Zone {z['id']}", fill=color)
+        for el in elements:
+            text = str(el.get("text") or "")
+            if not text:
+                continue
+            if el.get("uppercase"):
+                text = text.upper()
+            ex = float(el.get("x", 50.0))
+            ey = float(el.get("y", 50.0))
+            ew = float(el.get("width", 50.0))
+            font_pct = float(el.get("fontSize", 4.0))
+            px_size = max(12, round(h * font_pct / 100.0))
+            bold = int(el.get("weight", 400)) >= 600
+            font = _load_preview_font(px_size, bold=bold)
+            fill = str(el.get("color") or "#FFFFFF")
+            align = str(el.get("alignment") or "center").lower()
+            cx = round(w * ex / 100.0)
+            cy = round(h * ey / 100.0)
+            left_x = round(w * (ex - ew / 2.0) / 100.0)
+            right_x = round(w * (ex + ew / 2.0) / 100.0)
+            if align == "left":
+                draw.text((left_x, cy), text, fill=fill, font=font, anchor="lm")
+            elif align == "right":
+                draw.text((right_x, cy), text, fill=fill, font=font, anchor="rm")
+            else:
+                draw.text((cx, cy), text, fill=fill, font=font, anchor="mm")
+        return img
+
+
+def _render_layout_preview_b64(
+    image_path: Path,
+    zones: list[dict[str, Any]],
+    elements: list[dict[str, Any]],
+    target_width: int = 768,
+) -> tuple[str, str]:
+    """Render layout preview to a resized base64 PNG for vision review."""
+    img = _render_layout_preview_image(image_path, zones, elements, draw_zones=True)
+    if img.width > target_width:
+        new_h = max(1, round(img.height * (target_width / float(img.width))))
+        img = img.resize((target_width, new_h), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii"), "image/png"
+
+
 def _save_debug_layout_png(
     image_path: Path,
     zones: list[dict[str, Any]],
@@ -1580,38 +1694,12 @@ def _save_debug_layout_png(
     invitation_id: str,
     scene_idx: int,
 ) -> None:
-    """Save debug PNG with zone boxes and final text boxes when APP_ENV=development."""
-    from PIL import ImageDraw
-
+    """Save debug PNG with zone boxes and rendered text elements when APP_ENV=development."""
     out_dir = Path(__file__).resolve().parent.parent / "debug_layout"
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{invitation_id or 'unknown'}_scene{scene_idx}.png"
-    box_colors = {"A": "#00E5FF", "B": "#FFEA00", "C": "#FF4081"}
-
-    with Image.open(image_path) as im:
-        img = im.convert("RGB")
-        w, h = img.size
-        draw = ImageDraw.Draw(img)
-        for z in zones:
-            color = box_colors.get(z["id"], "#00E5FF")
-            x0 = round(w * z["x"] / 100.0)
-            y0 = round(h * z["y"] / 100.0)
-            x1 = round(w * (z["x"] + z["w"]) / 100.0)
-            y1 = round(h * (z["y"] + z["h"]) / 100.0)
-            draw.rectangle([x0, y0, x1, y1], outline=color, width=4)
-            draw.text((x0 + 6, y0 + 4), f"Zone {z['id']}", fill=color)
-        for el in elements:
-            ew = float(el.get("width", 50.0))
-            ex = float(el.get("x", 50.0))
-            ey = float(el.get("y", 50.0))
-            eh = max(3.0, float(el.get("fontSize", 4.0)) * 1.4)
-            x0 = round(w * (ex - ew / 2.0) / 100.0)
-            x1 = round(w * (ex + ew / 2.0) / 100.0)
-            y0 = round(h * (ey - eh / 2.0) / 100.0)
-            y1 = round(h * (ey + eh / 2.0) / 100.0)
-            draw.rectangle([x0, y0, x1, y1], outline="#00FF66", width=2)
-            draw.text((x0 + 4, y0 + 2), str(el.get("id", "")), fill="#00FF66")
-        img.save(out_path, format="PNG")
+    img = _render_layout_preview_image(image_path, zones, elements, draw_zones=True)
+    img.save(out_path, format="PNG")
 
 
 def _build_text_layer_from_scan(
@@ -1796,6 +1884,66 @@ def _scan_scene_image(scene: dict[str, Any], image_abs_path: Path) -> tuple[dict
     return image_scan, reasoning_used, retry_used
 
 
+LAYOUT_REVIEW_SCHEMA = _obj(
+    approved=_BOOL,
+    issues=_STRS,
+    lines={
+        "type": "array",
+        "items": _obj(
+            line_index=_INT,
+            zone_id=_STR,
+            size_pct=_NUM,
+            alignment=_STR,
+            weight=_INT,
+            color=_STR,
+        ),
+    },
+)
+
+
+def _review_text_layer(
+    scene: dict[str, Any],
+    image_abs_path: Path,
+    image_scan: dict[str, Any],
+    text_layer: dict[str, Any],
+) -> tuple[bool, list[dict[str, Any]]]:
+    """
+    Ask the vision model to inspect the rendered text on the scene image.
+    Returns (approved, updated_lines).
+    """
+    zones = image_scan.get("zones") or []
+    elements = text_layer.get("elements") or []
+    if not zones or not elements:
+        return True, []
+
+    prompt_zones = [
+        {"id": z["id"], "allowed_colors": z.get("allowed_colors") or []}
+        for z in zones
+    ]
+    current_lines = image_scan.get("lines") or []
+    prompt = (
+        "You are reviewing an invitation card layout where text has been rendered onto the image.\n"
+        "Inspect the rendered image carefully for:\n"
+        "1. Readability & contrast: Is any text hard to read against its exact background pixels? "
+        "If so, change its color to a high-contrast option from that zone's allowed_colors.\n"
+        "2. Placement & overlap: Is any text sitting on busy artwork (faces, flowers, buildings, water) "
+        "when a calmer zone is available? If so, move its zone_id.\n"
+        "3. Hierarchy & sizing: Are headings/names clearly larger than details and well-proportioned? "
+        "If not, adjust size_pct or weight (400 or 700).\n\n"
+        f"Available zones and allowed_colors:\n{json.dumps(prompt_zones, ensure_ascii=False, indent=2)}\n\n"
+        f"Current line assignments:\n{json.dumps(current_lines, ensure_ascii=False, indent=2)}\n\n"
+        "If everything is readable, well-placed, and well-sized, set approved=true and return lines=[]. "
+        "Otherwise set approved=false, list the issues, and return the corrected lines array."
+    )
+    image_b64, mime = _render_layout_preview_b64(image_abs_path, zones, elements, target_width=768)
+    raw, _, _ = _scan_llm_json(prompt, image_b64, mime, LAYOUT_REVIEW_SCHEMA)
+    approved = bool(raw.get("approved", True))
+    updated = [l for l in (raw.get("lines") or []) if isinstance(l, dict)]
+    if not approved and raw.get("issues"):
+        logger.info("Layout review flagged issues for scene %s: %s", scene.get("scene_index", 0), raw["issues"])
+    return approved, updated
+
+
 def scan_and_build_text_layer(
     scene: dict[str, Any],
     inv_input: dict[str, Any],
@@ -1818,6 +1966,13 @@ def scan_and_build_text_layer(
                 raise RuntimeError(f"AI scan skipped/empty for scene {idx}")
             return None, None
         text_layer = _build_text_layer_from_scan({**scene, "image_scan": image_scan}, inv_input, image_abs_path)
+        if text_layer and LAYOUT_REVIEW_MODE:
+            approved, updated_lines = _review_text_layer(scene, image_abs_path, image_scan, text_layer)
+            if not approved and updated_lines:
+                image_scan = {**image_scan, "lines": updated_lines}
+                reviewed_layer = _build_text_layer_from_scan({**scene, "image_scan": image_scan}, inv_input, image_abs_path)
+                if reviewed_layer:
+                    text_layer = reviewed_layer
         if text_layer and os.environ.get("APP_ENV", "").strip().lower() == "development":
             inv_id = str(inv_input.get("invitation_id") or inv_input.get("id") or "dev")
             _save_debug_layout_png(

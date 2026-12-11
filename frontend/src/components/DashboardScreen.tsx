@@ -58,13 +58,27 @@ export const DashboardScreen: React.FC = () => {
   const [filter, setFilter] = useState<'All' | InvitationStatus>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [savedList, setSavedList] = useState<SavedInvitationSummary[]>([]);
+  const [savedDetails, setSavedDetails] = useState<Record<string, Invitation>>({});
   const [savedLoading, setSavedLoading] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
 
   useEffect(() => {
     setSavedLoading(true);
     listSavedInvitations()
-      .then((list) => setSavedList(list.filter((inv) => inv.scene_count > 0)))
+      .then(async (list) => {
+        const nonEmpty = list.filter((inv) => inv.scene_count > 0);
+        setSavedList(nonEmpty);
+        const results = await Promise.allSettled(
+          nonEmpty.map((item) => getSavedInvitation(item.invitation_id))
+        );
+        const details: Record<string, Invitation> = {};
+        results.forEach((res, idx) => {
+          if (res.status === 'fulfilled' && res.value) {
+            details[nonEmpty[idx].invitation_id] = res.value;
+          }
+        });
+        setSavedDetails(details);
+      })
       .catch(console.error)
       .finally(() => setSavedLoading(false));
   }, []);
@@ -196,16 +210,7 @@ export const DashboardScreen: React.FC = () => {
               <Plus className="w-4 h-4" />
               <span>Create New Invitation</span>
             </button>
-            {invitations.length === 0 ? (
-              <button
-                type="button"
-                onClick={restoreDemoInvitations}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Load Sample Invitations</span>
-              </button>
-            ) : (
+            {invitations.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -332,29 +337,53 @@ export const DashboardScreen: React.FC = () => {
               <span>Loading saved invitations...</span>
             </div>
           ) : (
-            <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white overflow-hidden">
-              {savedList.map((inv) => (
-                <div key={inv.invitation_id} className="flex items-center justify-between gap-4 px-5 py-4">
-                  <div className="min-w-0">
-                    <p className="font-serif text-base font-semibold text-stone-900 truncate">{inv.title}</p>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      {inv.type} · {inv.scene_count} cards
-                      {inv.created_at ? ` · ${new Date(inv.created_at).toLocaleDateString()}` : ''}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={inv.scene_count === 0 || openingId === inv.invitation_id}
-                    onClick={() => handleOpenSaved(inv.invitation_id)}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {savedList.map((inv) => {
+                const detail = savedDetails[inv.invitation_id];
+                const coverScene = detail?.scenes?.[0];
+                return (
+                  <article
+                    key={inv.invitation_id}
+                    onClick={() => inv.scene_count > 0 && handleOpenSaved(inv.invitation_id)}
+                    className="group bg-white rounded-2xl border border-stone-200/80 overflow-hidden shadow-xs hover:shadow-xl hover:border-stone-300 transition-all duration-200 flex flex-col cursor-pointer"
                   >
-                    {openingId === inv.invitation_id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : null}
-                    {inv.scene_count === 0 ? 'No cards' : 'Open'}
-                  </button>
-                </div>
-              ))}
+                    <div className="relative aspect-[9/16] bg-stone-100 overflow-hidden">
+                      {coverScene ? (
+                        <PhoneFrame
+                          scene={coverScene}
+                          compact
+                          className="w-full h-full pointer-events-none group-hover:scale-[1.03] transition-transform duration-500"
+                        />
+                      ) : (
+                        <img
+                          src={GENERATED_SCENE_IMAGES[0]}
+                          alt={inv.title}
+                          className="w-full h-full object-cover opacity-60"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent opacity-60 group-hover:opacity-80 transition-opacity" />
+                      <div className="absolute inset-x-0 bottom-0 p-4 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-white/90">
+                          {inv.scene_count} {inv.scene_count === 1 ? 'card' : 'cards'}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[var(--color-peacock)] rounded-lg">
+                          {openingId === inv.invitation_id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                          Open
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col">
+                      <h3 className="font-serif text-lg font-semibold text-stone-900 line-clamp-1">
+                        {inv.title}
+                      </h3>
+                      <p className="text-xs text-stone-500 mt-1">
+                        {inv.type}
+                        {inv.created_at ? ` · ${new Date(inv.created_at).toLocaleDateString()}` : ''}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

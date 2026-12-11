@@ -26,6 +26,7 @@ _raw_scan_layout_mode = os.environ.get("SCAN_LAYOUT_MODE", "classic").strip().lo
 SCAN_LAYOUT_MODE = _raw_scan_layout_mode if _raw_scan_layout_mode in ("ai", "classic") else "classic"
 SCAN_LLM_MODEL = os.environ.get("SCAN_LLM_MODEL", "").strip() or VISION_LLM_MODEL
 SCAN_REASONING_EFFORT = os.environ.get("SCAN_REASONING_EFFORT", "low").strip().lower() or "low"
+LAYOUT_REVIEW_MODE = os.environ.get("LAYOUT_REVIEW_MODE", "").strip().lower() in ("1", "true", "yes")
 
 # ── Image generation ──────────────────────────────────────────────────────────
 IMAGE_MODEL = "gpt-image-2.5-flare"
