@@ -124,6 +124,11 @@ LAYOUT:
 - No mandatory border, frame or flowers.
 - This is a full-bleed illustration that fills the whole page, like a scene or an illustrated poster. Do not draw a card, a frame, a page border, a repeated border pattern, or a centred empty panel. Let the scene itself (landscape, architecture, people, objects, light) carry the design. Keep one calm, lightly detailed area for text that belongs naturally to the composition.
 - Each scene has its own subject and composition while sharing palette and mood.
+- ANIMATABLE ELEMENTS: Include natural, theme-appropriate elements that can gently move when animated into a video (keep the calm text area clear):
+  * Weddings / Haldi / Mehendi / Sangeet / Reception: floating marigold or rose petals, flickering diya/candle flames, swaying silk drapes or floral garlands, shimmering gold bokeh, soft water ripples.
+  * Engagements / Anniversaries: drifting petals, twinkling fairy lights or bokeh, flickering candlelight, gentle fabric sway.
+  * Birthdays / Parties: floating balloons, drifting confetti or sparkles, flickering candles, gentle streamers.
+  * Corporate / Formal events: subtle ambient light rays, gentle shimmer/bokeh particles, soft foliage sway, rippling water reflections.
 
 Write one vivid prompt of 90 to 140 words describing only what should be visible.
 Do not list things to exclude. Output the prompt text only.
@@ -140,7 +145,7 @@ IMAGE_CLOSING = (
 # ── Graph 1 · scan_image_scene ───────────────────────────────────────────────
 
 SCAN_AND_LAYOUT = """
-You see an invitation artwork with calm zones A, B, C marked as boxes. Assign every text block to one zone, in reading order, so the layout looks like a real Indian invitation. Names and the main function are biggest; main venue bigger than secondary venues; parents' lines smaller. Choose size level, alignment, weight and one colour from that zone's allowed colours. Do not change the text. You may split blocks across zones. Also describe the image briefly and list elements that could gently move in a video (names only).
+You see an invitation artwork with calm zones A, B, C marked as boxes. Assign every text block to one zone, in reading order, so the layout looks like a real Indian invitation. Names and the main function are biggest; main venue bigger than secondary venues; parents' lines smaller. Choose size level, alignment, weight and one colour from that zone's allowed colours. NEVER use black or near-black (#000000, #1C1917, #292524) for any text. Follow color theory: use ONE rich highlight/accent colour from allowed_colors for main texts (bride and groom names, main headings like Haldi/Sangeet/Mehendi/Reception, and main venue locations), and a complementary harmonious non-black colour from allowed_colors for supporting details (dates, times, parents' names, secondary text). Do not change the text. You may split blocks across zones. Also describe the image briefly and list elements that could gently move in a video (names only).
 
 Scene role: {scene_role}, purpose: {scene_purpose}.
 

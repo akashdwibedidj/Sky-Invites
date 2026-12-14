@@ -368,8 +368,11 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
       >
         {animateMotion && scene.videoUrl ? (
           <video
+            key={scene.videoUrl}
             src={scene.videoUrl}
+            crossOrigin="anonymous"
             autoPlay
+            loop
             muted
             playsInline
             draggable={false}
@@ -402,7 +405,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
                   totalLum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
                 }
                 const avgLum = totalLum / Math.max(1, count);
-                onAutoColorDetected(avgLum < 135 ? '#FFFFFF' : '#1C1917');
+                onAutoColorDetected(avgLum < 135 ? '#FAF6EE' : '#5C1626');
               } catch {
                 // Ignore CORS canvas taint errors
               }

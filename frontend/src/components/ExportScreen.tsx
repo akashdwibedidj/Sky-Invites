@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -11,24 +12,31 @@ import {
   Play,
   Share2,
   SlidersHorizontal,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { useInvitations } from '../context/InvitationContext';
-import { exportVideo } from '../services/api';
+import {
+  checkExportSupport,
+  ClientExportResult,
+  ExportAbortedError,
+  exportInvitationVideo,
+  ExportMemoryError,
+  ExportResolution,
+} from '../services/clientVideoExport';
 import { PhoneFrame } from './PhoneFrame';
 
 export const ExportScreen: React.FC = () => {
-  const { activeInvitation, updateActiveStatus, navigateTo } = useInvitations();
+  const { activeInvitation, updateActiveStatus, navigateTo, setIsExporting: setGlobalExporting } =
+    useInvitations();
 
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportStage, setExportStage] = useState('');
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exportedMeta, setExportedMeta] = useState<{
-    fileName: string;
-    sizeMb: string;
-    url?: string;
-  } | null>(null);
+  const [canRetry720p, setCanRetry720p] = useState(false);
+  const [backgroundWarning, setBackgroundWarning] = useState(false);
+  const [exportedMeta, setExportedMeta] = useState<ClientExportResult | null>(null);
 
   const [isPlayingResult, setIsPlayingResult] = useState(true);
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
@@ -36,7 +44,49 @@ export const ExportScreen: React.FC = () => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const wasBackgroundedRef = useRef(false);
+  const exportedUrlRef = useRef<string | null>(null);
+
+  const support = useMemo(() => checkExportSupport(), []);
   const scenes = activeInvitation?.scenes ?? [];
+
+  useEffect(() => {
+    setGlobalExporting(isExporting);
+    return () => setGlobalExporting(false);
+  }, [isExporting, setGlobalExporting]);
+
+  // Revoke any generated blob URL on unmount
+  useEffect(() => {
+    return () => {
+      if (exportedUrlRef.current) {
+        URL.revokeObjectURL(exportedUrlRef.current);
+      }
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  // Warn before closing/refreshing tab while exporting
+  useEffect(() => {
+    if (!isExporting) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'Video export is in progress. Leaving now will cancel it.';
+      return e.returnValue;
+    };
+    const handleVisibility = () => {
+      if (document.hidden) {
+        wasBackgroundedRef.current = true;
+        setBackgroundWarning(true);
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isExporting]);
 
   useEffect(() => {
     if (!exportedMeta || !isPlayingResult || scenes.length === 0) return;
@@ -62,45 +112,117 @@ export const ExportScreen: React.FC = () => {
     );
   }
 
-  const handleExport = async () => {
+  const handleExport = async (resolution: ExportResolution = '1080p') => {
+    if (exportedUrlRef.current) {
+      URL.revokeObjectURL(exportedUrlRef.current);
+      exportedUrlRef.current = null;
+    }
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    wasBackgroundedRef.current = false;
+
     setIsExporting(true);
     setExportProgress(0);
+    setExportStage('Preparing...');
     setExportError(null);
+    setCanRetry720p(false);
+    setBackgroundWarning(false);
     setExportedMeta(null);
+
+    let wakeLock: { release: () => Promise<void> } | null = null;
     try {
-      const result = await exportVideo(activeInvitation, (pct, label) => {
-        setExportProgress(pct);
-        setExportStage(label);
+      const navWithWakeLock = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (navWithWakeLock.wakeLock) {
+        wakeLock = await navWithWakeLock.wakeLock.request('screen').catch(() => null);
+      }
+
+      const result = await exportInvitationVideo(activeInvitation, {
+        resolution,
+        signal: controller.signal,
+        onProgress: (pct, label) => {
+          setExportProgress(pct);
+          setExportStage(label);
+        },
       });
-      setExportedMeta({ fileName: result.fileName, sizeMb: result.sizeMb, url: result.url });
+
+      exportedUrlRef.current = result.url;
+      setExportedMeta(result);
       updateActiveStatus('Ready', result.url);
     } catch (err) {
-      console.error('Video export failed:', err);
-      const reason = err instanceof Error ? err.message : String(err);
-      setExportError(`Video export failed: ${reason}. Please try again`);
+      if (err instanceof ExportAbortedError) {
+        setExportError('Video export was cancelled. Tap below whenever you are ready to try again.');
+      } else if (err instanceof ExportMemoryError) {
+        setCanRetry720p(resolution === '1080p');
+        setExportError(
+          resolution === '1080p'
+            ? 'Your phone ran low on memory for Full HD (1080p). Try Standard HD (720p) below.'
+            : 'Your device ran out of memory while rendering. Close other apps/tabs and try again.'
+        );
+      } else {
+        console.error('Video export failed:', err);
+        const reason = err instanceof Error ? err.message : String(err);
+        if (wasBackgroundedRef.current) {
+          setExportError(
+            'Export stopped because the browser went into the background or your screen locked. Keep this screen open and try again.'
+          );
+        } else {
+          setCanRetry720p(resolution === '1080p');
+          setExportError(`Video export failed: ${reason}. Please keep this screen open and try again.`);
+        }
+      }
     } finally {
+      abortControllerRef.current = null;
       setIsExporting(false);
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+      }
     }
   };
 
-  const handleDownload = () => {
-    const videoUrl = exportedMeta?.url || activeInvitation.exportedVideoUrl;
-    if (!videoUrl) return;
+  const handleCancelExport = () => {
+    abortControllerRef.current?.abort();
+  };
 
-    const fileName = exportedMeta?.fileName || `${activeInvitation.title || 'invitation'}-1080x1920.mp4`;
+  const handleDownload = async () => {
+    if (!exportedMeta) return;
+    const { url, fileName, sizeMb } = exportedMeta;
 
     const a = document.createElement('a');
-    a.href = videoUrl;
+    a.href = url;
     a.download = fileName;
-    a.target = '_blank';
     document.body.appendChild(a);
     a.click();
     a.remove();
 
     setDownloadNotice(
-      `Downloading ${fileName} (${exportedMeta?.sizeMb || ''})`
+      `Downloading ${fileName} (${sizeMb}). On iPhone, if the video opens in a tab, tap Share → Save Video.`
     );
-    window.setTimeout(() => setDownloadNotice(null), 4000);
+    window.setTimeout(() => setDownloadNotice(null), 6000);
+  };
+
+  const handleNativeSaveOrShare = async () => {
+    if (!exportedMeta) return;
+    const file = new File([exportedMeta.blob], exportedMeta.fileName, {
+      type: exportedMeta.mimeType,
+    });
+    const navWithShare = navigator as Navigator & {
+      canShare?: (data: { files?: File[] }) => boolean;
+    };
+    if (navWithShare.canShare && navWithShare.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: activeInvitation.title || 'Sky Invites Video',
+        });
+        return;
+      } catch {
+        // User cancelled share sheet or unsupported; fall back to share modal
+      }
+    }
+    setShowShareModal(true);
   };
 
   const shareUrl = `${window.location.origin}/?invite=${activeInvitation.id}`;
@@ -131,26 +253,69 @@ export const ExportScreen: React.FC = () => {
 
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-800 tabular-nums self-start sm:self-auto">
           <Film className="w-3.5 h-3.5 text-[var(--color-peacock)]" />
-          <span>MP4 Video</span>
+          <span>{exportedMeta ? `${exportedMeta.width}×${exportedMeta.height}` : 'MP4 Video'}</span>
         </div>
       </div>
+
+      {/* Browser / In-App WebView Compatibility Warning */}
+      {(!support.supported || support.isInAppBrowser) && (
+        <div
+          role="alert"
+          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-sm text-amber-900">
+              <p className="font-semibold">
+                {support.isInAppBrowser
+                  ? 'In-app browser detected'
+                  : 'Browser video export not supported'}
+              </p>
+              <p className="text-xs text-amber-800 mt-1">
+                {support.reason ||
+                  'For reliable video rendering and saving to your phone, open this link in Chrome or Safari.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyShareLink}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-900 text-white text-xs font-medium shrink-0 cursor-pointer"
+          >
+            {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedLink ? 'Link Copied' : 'Copy Link'}</span>
+          </button>
+        </div>
+      )}
 
       <div className="mt-10 grid grid-cols-1 md:grid-cols-12 gap-10 items-center">
         {/* Left: 9:16 Result / Preview Player */}
         <div className="md:col-span-5 flex flex-col items-center">
           <div className="w-full max-w-[300px]">
-            <PhoneFrame
-              scene={previewScene}
-              fallingEffects={activeInvitation.design.fallingEffects}
-              fallingIntensity={activeInvitation.design.fallingEffectIntensity}
-              isPlaying={Boolean(exportedMeta) && isPlayingResult}
-              animateMotion={Boolean(exportedMeta) && isPlayingResult}
-              animateText={Boolean(exportedMeta)}
-              playbackTrigger={activeSceneIdx}
-            />
+            {exportedMeta ? (
+              <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[26px] border border-stone-200/90 bg-black shadow-[0_14px_40px_rgba(28,25,23,0.12)]">
+                <video
+                  src={exportedMeta.url}
+                  controls
+                  playsInline
+                  loop
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <PhoneFrame
+                scene={previewScene}
+                fallingEffects={activeInvitation.design.fallingEffects}
+                fallingIntensity={activeInvitation.design.fallingEffectIntensity}
+                isPlaying={false}
+                animateMotion={false}
+                animateText={false}
+                playbackTrigger={activeSceneIdx}
+              />
+            )}
           </div>
 
-          {exportedMeta && (
+          {!exportedMeta && scenes.length > 1 && (
             <div className="mt-4 flex items-center gap-3">
               <button
                 type="button"
@@ -196,21 +361,47 @@ export const ExportScreen: React.FC = () => {
             {/* Export Trigger / Progress */}
             {!exportedMeta && !isExporting && (
               <div className="space-y-4">
+                {/* Pre-export Stay-on-Screen Warning */}
+                <div className="rounded-xl bg-stone-50 border border-stone-200/90 p-3.5 flex items-start gap-3">
+                  <Smartphone className="w-4 h-4 text-[var(--color-peacock)] shrink-0 mt-0.5" />
+                  <p className="text-xs text-stone-700 leading-relaxed">
+                    <span className="font-semibold text-stone-900">Rendered on your device:</span>{' '}
+                    Please keep this screen open and do not switch apps, close the tab, or lock your
+                    phone until export reaches 100%.
+                  </p>
+                </div>
+
                 {exportError && (
                   <div
                     role="alert"
-                    className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800"
+                    className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800 space-y-3"
                   >
-                    {exportError}
+                    <p>{exportError}</p>
+                    {canRetry720p && (
+                      <button
+                        type="button"
+                        onClick={() => handleExport('720p')}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white text-xs font-medium cursor-pointer"
+                      >
+                        <Film className="w-3.5 h-3.5" />
+                        <span>Retry in Standard HD (720p)</span>
+                      </button>
+                    )}
                   </div>
                 )}
+
                 <button
                   type="button"
-                  onClick={handleExport}
-                  className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] text-white text-sm font-medium shadow-sm transition-colors cursor-pointer"
+                  disabled={!support.supported}
+                  onClick={() => handleExport(support.isLowMemory ? '720p' : '1080p')}
+                  className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium shadow-sm transition-colors cursor-pointer"
                 >
                   <Film className="w-4 h-4" />
-                  <span>Prepare &amp; Download Video</span>
+                  <span>
+                    {support.isLowMemory
+                      ? 'Prepare & Download Video (720p)'
+                      : 'Prepare & Download Video'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -224,7 +415,7 @@ export const ExportScreen: React.FC = () => {
             )}
 
             {isExporting && (
-              <div className="space-y-3 py-2">
+              <div className="space-y-4 py-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-stone-800 flex items-center gap-2">
                     <Loader2 className="w-4 h-4 text-[var(--color-peacock)] animate-spin" />
@@ -240,6 +431,29 @@ export const ExportScreen: React.FC = () => {
                     className="h-full bg-[var(--color-peacock)] transition-all duration-300"
                   />
                 </div>
+
+                {backgroundWarning && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      You switched away from this tab. Keep this screen visible so your phone does not
+                      pause rendering.
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <p className="text-[11px] text-stone-500">
+                    Do not close this tab or lock your phone.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCancelExport}
+                    className="px-3.5 py-1.5 rounded-lg border border-stone-200 text-xs font-medium text-stone-700 hover:bg-stone-50 cursor-pointer shrink-0"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
 
@@ -250,7 +464,7 @@ export const ExportScreen: React.FC = () => {
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                   <div>
                     <div className="text-sm font-semibold text-emerald-900">
-                      1080×1920 Portrait Video Ready
+                      {exportedMeta.width}×{exportedMeta.height} Portrait Video Ready
                     </div>
                     <div className="text-xs text-emerald-800 mt-0.5 tabular-nums">
                       {exportedMeta.fileName} · {exportedMeta.sizeMb}
@@ -270,11 +484,11 @@ export const ExportScreen: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setShowShareModal(true)}
+                    onClick={handleNativeSaveOrShare}
                     className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-800 text-sm font-medium transition-colors cursor-pointer"
                   >
                     <Share2 className="w-4 h-4" />
-                    <span>Share</span>
+                    <span>Save / Share</span>
                   </button>
                 </div>
 

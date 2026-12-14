@@ -1160,10 +1160,10 @@ def _wcag_contrast(c1: tuple[float, float, float], c2: tuple[float, float, float
 
 
 def _zone_allowed_colors(mean_rgb: tuple[float, float, float]) -> list[str]:
-    """Return 2-3 WCAG >= 4.5 text colours (light, dark, optional warm accent) against mean_rgb."""
-    light_candidates = ["#FAF6EE", "#FFFFFF"]
-    dark_candidates = ["#292524", "#5C1626", "#1B2A4A", "#3B2314"]
-    accent_candidates = ["#6B1D2F", "#D4AF37", "#5C1626", "#C9A227"]
+    """Return 2-3 WCAG >= 4.5 text colours (light, rich dark, warm accent) against mean_rgb. Never pure black."""
+    light_candidates = ["#FAF6EE", "#FFF8E7", "#F5EFE6"]
+    dark_candidates = ["#5C1626", "#1B2A4A", "#3B2314", "#2D3A2E", "#4A1E3A"]
+    accent_candidates = ["#8B2635", "#B8860B", "#9A5B13", "#6B1D2F", "#1E4D5C", "#D4AF37"]
 
     allowed: list[str] = []
     for cand in light_candidates:
@@ -1181,7 +1181,7 @@ def _zone_allowed_colors(mean_rgb: tuple[float, float, float]) -> list[str]:
 
     if not allowed:
         lum = _relative_luminance(mean_rgb)
-        allowed.append("#292524" if lum > 0.179 else "#FFFFFF")
+        allowed.append("#5C1626" if lum > 0.179 else "#FAF6EE")
     return allowed
 
 
@@ -1476,10 +1476,10 @@ def _fit_and_build_region_elements(
 
     left = max(SAFE_MIN_PCT, region["x"])
     right = min(SAFE_MAX_PCT, region["x"] + region["w"])
-    if right - left < 15.0:
-        cx = max(SAFE_MIN_PCT + 7.5, min(SAFE_MAX_PCT - 7.5, region["x"] + region["w"] / 2.0))
-        left = max(SAFE_MIN_PCT, cx - 7.5)
-        right = min(SAFE_MAX_PCT, cx + 7.5)
+    if right - left < 45.0:
+        cx = max(SAFE_MIN_PCT + 22.5, min(SAFE_MAX_PCT - 22.5, region["x"] + region["w"] / 2.0))
+        left = max(SAFE_MIN_PCT, cx - 22.5)
+        right = min(SAFE_MAX_PCT, cx + 22.5)
 
     box_width = round(right - left, 3)
     box_x = round((left + right) / 2.0, 3)
@@ -1488,7 +1488,7 @@ def _fit_and_build_region_elements(
     reg_bottom = min(SAFE_MAX_PCT, region["y"] + region["h"])
     reg_height = max(0.0, reg_bottom - reg_top)
 
-    gap_pct = (LINE_GAP_PX / float(REF_CANVAS.height)) * 100.0
+    gap_pct = max(1.8, (LINE_GAP_PX / float(REF_CANVAS.height)) * 100.0)
 
     items: list[dict[str, Any]] = []
     for entry in entries:

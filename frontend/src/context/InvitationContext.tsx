@@ -63,6 +63,8 @@ interface InvitationContextValue {
   updateScene: (sceneId: string, updater: (scene: Scene) => Scene) => void;
   updateSceneTextLayer: (sceneId: string, updater: (layer: TextLayer) => TextLayer) => void;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
+  isExporting: boolean;
+  setIsExporting: (exporting: boolean) => void;
   updateSceneAnimationPlan: (sceneId: string, updater: (plan: AnimationPlan) => AnimationPlan) => void;
   setSelectedSceneId: (sceneId: string | null) => void;
   updateActiveStatus: (status: Invitation['status'], exportedVideoUrl?: string) => void;
@@ -80,6 +82,7 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [isExporting, setIsExporting] = useState<boolean>(false);
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const navigate = useNavigate();
@@ -96,10 +99,17 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const activeInvitation = invitations.find((inv) => inv.id === activeInvitationId) ?? null;
 
   const navigateTo = useCallback((screen: ScreenRoute) => {
+    if (
+      isExporting &&
+      screen !== 'step-6-export' &&
+      !window.confirm('Video export is in progress. Quitting now will cancel your video. Are you sure you want to leave?')
+    ) {
+      return;
+    }
     const path = screenRouteToPath(screen, activeInvitationId);
     navigate(path);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [navigate, activeInvitationId]);
+  }, [navigate, activeInvitationId, isExporting]);
 
   const openInvitation = useCallback(
     (id: string, targetScreen?: ScreenRoute) => {
@@ -351,6 +361,8 @@ export const InvitationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         updateScene,
         updateSceneTextLayer,
         saveStatus,
+        isExporting,
+        setIsExporting,
         updateSceneAnimationPlan,
         setSelectedSceneId,
         updateActiveStatus,
