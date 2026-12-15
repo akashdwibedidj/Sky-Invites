@@ -53,6 +53,7 @@ class UserOut(BaseModel):
     name: str
     email: str
     accountType: Optional[str] = None
+    isAdmin: bool = False
 
 
 class AuthResponse(BaseModel):
@@ -87,12 +88,22 @@ def get_current_user(
         return user
 
 
+def require_admin(current_user: "User" = Depends(get_current_user)) -> "User":
+    if not getattr(current_user, "is_admin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required.",
+        )
+    return current_user
+
+
 def _user_out(user: "User") -> UserOut:
     return UserOut(
         id=user.id,
         name=user.name,
         email=user.email,
         accountType=user.account_type,
+        isAdmin=bool(getattr(user, "is_admin", False)),
     )
 
 

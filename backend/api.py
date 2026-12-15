@@ -96,6 +96,7 @@ from app.render.pdf_export import render_invitation_pdf
 from auth import decode_access_token, sign_media_url, verify_media_signature
 from auth_routes import router as auth_router, get_current_user
 from leads_routes import router as leads_router
+from admin_routes import admin_auth_router, admin_router
 from payment_routes import router as payment_router, validate_razorpay_config
 
 logger = logging.getLogger("sky_invites_api")
@@ -245,6 +246,8 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(payment_router)
 app.include_router(leads_router)
+app.include_router(admin_auth_router)
+app.include_router(admin_router)
 
 # ── Media directory (no longer publicly mounted) ───────────────────────────────
 MEDIA_DIR = (PROJECT_ROOT / "media").resolve()

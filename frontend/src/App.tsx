@@ -28,6 +28,7 @@ import { AuthProvider } from './site/context/AuthContext';
 import { Navbar } from './site/components/Navbar';
 import { Footer } from './site/components/Footer';
 import { ProtectedRoute } from './site/components/ProtectedRoute';
+import { AdminPage } from './pages/AdminPage';
 import { SkyBackground } from './site/components/SkyBackground';
 import { HomePage } from './site/pages/HomePage';
 import { BusinessPage } from './site/pages/BusinessPage';
@@ -114,6 +115,7 @@ export default function App() {
               <Route path="/refund" element={<LegalPage type="refund" />} />
               <Route path="/contact" element={<ContactPage />} />
             </Route>
+            <Route path="/admin" element={<AdminPage />} />
 
             {/* Redirect /create and /dashboard to /editor */}
             <Route path="/create" element={<Navigate to="/editor/create" replace />} />

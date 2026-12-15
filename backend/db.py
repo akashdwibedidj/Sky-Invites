@@ -41,6 +41,19 @@ class User(Base):
     google_id = Column(String(128), unique=True, nullable=True)
     name = Column(String(255), nullable=False)
     account_type = Column(String(20), nullable=False, server_default="individual")
+    is_admin = Column(Boolean, nullable=False, server_default="false")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class AdminAuditLog(Base):
+    __tablename__ = "admin_audit_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    admin_id = Column(String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action = Column(String(100), nullable=False)
+    target_type = Column(String(64), nullable=False)
+    target_id = Column(String(128), nullable=True)
+    details = Column(JSONB, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
