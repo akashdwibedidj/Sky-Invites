@@ -8,6 +8,9 @@ import type {
   PricingTier,
 } from '../types';
 
+const CONTACT_PHONE_DIGITS = '918594866910';
+const CONTACT_PHONE_DISPLAY = `+${CONTACT_PHONE_DIGITS.slice(0, 2)} ${CONTACT_PHONE_DIGITS.slice(2, 7)} ${CONTACT_PHONE_DIGITS.slice(7)}`;
+
 /**
  * Centralized copy dictionary for Sky Invites.
  * Every visible heading, label, message, FAQ, and error lives here
@@ -408,8 +411,10 @@ export const COPY = {
     subline:
       'Have a question about an invitation, early access, or creating invites for clients? Send us a message and we will reply within 2 to 4 working days.',
     emailAddress: 'skyinvitesofficial@gmail.com',
-    phoneNumber: '+918594866910',
-    phoneDisplay: '+91 8594866910, Monday to Saturday, 10am to 6pm IST',
+    phoneNumber: `+${CONTACT_PHONE_DIGITS}`,
+    phoneDisplay: `${CONTACT_PHONE_DISPLAY}, Monday to Saturday, 10am to 6pm IST`,
+    whatsappDisplay: CONTACT_PHONE_DISPLAY,
+    whatsappUrl: `https://wa.me/${CONTACT_PHONE_DIGITS}`,
     address: 'Old Town, Bhubaneswar, Odisha 751002, India',
     replyTime: 'We reply within 2 to 4 working days.',
     nameLabel: 'Your name',

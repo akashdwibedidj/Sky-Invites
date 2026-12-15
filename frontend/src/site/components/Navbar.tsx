@@ -28,12 +28,13 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/50 bg-ivory/65 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
-        {/* Zone 1: Brand wordmark in Cormorant Garamond */}
+        {/* Zone 1: Brand logo */}
         <Link
           to="/"
-          className="font-site-serif text-2xl font-semibold tracking-tight text-peacock whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
+          aria-label={COPY.brand.name}
+          className="inline-flex items-center whitespace-nowrap shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
         >
-          {COPY.brand.name}
+          <img src="/assets/sky-invites-logo.svg" alt={COPY.brand.name} className="h-9 w-auto max-w-[170px] object-contain" />
         </Link>
 
         {/* Zone 2: Center navigation links */}

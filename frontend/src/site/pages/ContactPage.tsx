@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Mail, MapPin, Phone } from 'lucide-react';
+import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { COPY } from '../content/copy';
 import * as api from '../services/siteApi';
 
@@ -80,6 +80,17 @@ export function ContactPage() {
                 className="text-peacock underline underline-offset-2 hover:text-gold-dark"
               >
                 {COPY.contactPage.phoneDisplay}
+              </a>
+            </div>
+            <div className="flex items-start gap-3">
+              <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-gold-dark" />
+              <a
+                href={COPY.contactPage.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-peacock underline underline-offset-2 hover:text-gold-dark"
+              >
+                WhatsApp: {COPY.contactPage.whatsappDisplay}
               </a>
             </div>
             <div className="flex items-start gap-3">

@@ -8,6 +8,7 @@ import {
   Download,
   Film,
   Loader2,
+  MessageCircle,
   Pause,
   Play,
   Share2,
@@ -25,6 +26,7 @@ import {
   ExportResolution,
 } from '../services/clientVideoExport';
 import { PhoneFrame } from './PhoneFrame';
+import { COPY } from '../site/content/copy';
 
 export const ExportScreen: React.FC = () => {
   const { activeInvitation, updateActiveStatus, navigateTo, setIsExporting: setGlobalExporting } =
@@ -511,6 +513,18 @@ export const ExportScreen: React.FC = () => {
               </div>
             )}
           </div>
+          <a
+            href={COPY.contactPage.whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-emerald-950 transition-colors hover:bg-emerald-50"
+          >
+            <MessageCircle className="h-5 w-5 shrink-0 text-emerald-700" />
+            <span className="text-sm">
+              Need help with your invitation? WhatsApp us at{' '}
+              <span className="font-semibold">{COPY.contactPage.whatsappDisplay}</span>
+            </span>
+          </a>
         </div>
       </div>
 

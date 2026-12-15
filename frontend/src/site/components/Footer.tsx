@@ -41,13 +41,14 @@ export function Footer() {
               <Instagram className="h-4 w-4" />
             </a>
             <a
-              href="https://whatsapp.com"
+              href={COPY.contactPage.whatsappUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Sky Invites on WhatsApp"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-hairline bg-ivory/90 text-peacock transition-colors hover:border-gold hover:text-gold-dark"
+              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-full border border-hairline bg-ivory/90 px-3 text-peacock transition-colors hover:border-gold hover:text-gold-dark"
             >
               <MessageCircle className="h-4 w-4" />
+              <span className="text-xs font-medium">{COPY.contactPage.whatsappDisplay}</span>
             </a>
             <Link
               to="/contact"

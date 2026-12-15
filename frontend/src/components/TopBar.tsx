@@ -49,12 +49,13 @@ export const TopBar: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
-        {/* Zone 1: Brand Wordmark */}
+        {/* Zone 1: Brand logo */}
         <Link
           to="/"
-          className="text-left font-serif text-xl sm:text-2xl font-semibold tracking-tight text-stone-900 whitespace-nowrap shrink-0 hover:text-[var(--color-peacock-deep)] transition-colors cursor-pointer"
+          aria-label="Sky Invites home"
+          className="inline-flex items-center whitespace-nowrap shrink-0 transition-opacity hover:opacity-80"
         >
-          Sky Invites
+          <img src="/assets/sky-invites-logo.svg" alt="Sky Invites" className="h-9 w-auto max-w-[170px] object-contain" />
         </Link>
 
         {/* Zone 2: 6-Stage Stepper (shown in workflow) or quiet dashboard links */}
