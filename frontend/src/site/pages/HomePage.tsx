@@ -26,7 +26,6 @@ import type { InvitationCategory } from '../types';
 import { SampleCard } from '../components/SampleCard';
 import { BotanicalDivider, OccasionMotif } from '../components/Ornaments';
 import { ExamplePreviewModal } from '../components/ExamplePreviewModal';
-import { FlowingPeacock } from '../components/FlowingPeacock';
 import { PricingCards } from '../components/PricingCards';
 import type { PricingTier } from '../types';
 
@@ -64,23 +63,6 @@ const PAID_PACKS: PricingTier[] = [
     comingSoon: false,
   },
 ];
-
-/**
- * Manual position & size controls for the Hero peacock.
- * Edit these values directly to adjust where the peacock sits and its size.
- */
-const HERO_DECOR_POSITIONS = {
-  peacock: {
-    // Positive offsetX moves right, negative moves left; negative offsetY moves up
-    offsetX: '100px',
-    offsetY: '-150px',
-    // Set width directly (e.g. '350px', '500px', '750px') and/or scale (e.g. 1.2, 0.8)
-    width: '800px',
-    scale: 1,
-    // Set to true to mirror the peacock horizontally
-    flipHorizontal: false,
-  },
-};
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -178,28 +160,22 @@ export function HomePage() {
   };
 
   return (
-    <div className="relative overflow-x-hidden">
-      {/* 2. SKY HERO: RIGHT-SIDE PEACOCK, TYPOGRAPHY & HORIZONTAL INVITATION STRIP */}
-      <section className="relative pt-14 pb-20 sm:pt-20 sm:pb-24">
-        <div className="relative z-20 mx-auto max-w-3xl px-4 text-center sm:px-8">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            className="rounded-3xl bg-ivory/35 px-4 py-6 backdrop-blur-[2px] sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none"
+    <div className="home-page relative overflow-x-hidden">
+      <section className="home-hero relative isolate overflow-hidden px-4 pb-16 pt-12 sm:px-6 sm:pb-20 sm:pt-16 lg:px-8 lg:pt-20">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_0.92fr] lg:gap-16">
+          <div
+            className="relative z-10 mx-auto max-w-2xl text-center lg:mx-0 lg:text-left"
           >
-            <h1 className="mx-auto max-w-3xl font-site-display-script text-5xl leading-[1.15] font-normal tracking-normal text-peacock sm:text-6xl lg:text-[4.5rem] text-balance drop-shadow-[0_1px_12px_rgba(255,253,248,0.65)]">
+            <h1 className="mx-auto max-w-2xl font-site-serif text-5xl leading-[1.04] font-semibold tracking-tight text-peacock sm:text-6xl lg:mx-0 lg:text-[4.5rem]">
               {COPY.home.hero.headline}
             </h1>
-
-            <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-peacock/90 sm:text-lg drop-shadow-[0_1px_8px_rgba(255,253,248,0.6)]">
+            <p className="mx-auto mt-5 max-w-xl text-base leading-7 text-ink-muted sm:text-lg sm:leading-8 lg:mx-0">
               {COPY.home.hero.subline}
             </p>
-
-            <div className="mt-8 flex flex-col items-center justify-center gap-3">
+            <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center lg:justify-start">
               <Link
                 to="/editor/create"
-                className="btn-glass-peacock inline-flex w-full items-center justify-center gap-2 px-8 py-3.5 text-sm font-medium sm:w-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
+                className="home-primary-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-7 py-3.5 text-sm font-semibold text-white transition duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock focus-visible:ring-offset-2"
               >
                 {COPY.home.hero.ctaPrimary}
                 <ArrowRight className="h-4 w-4" />
@@ -208,64 +184,34 @@ export function HomePage() {
                 href={`${COPY.contactPage.whatsappUrl}?text=${encodeURIComponent('I want to create my own personalized creative invite. Here is what I want: ')}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-emerald-200 bg-white/85 px-5 py-3 text-sm font-medium text-emerald-900 shadow-sm backdrop-blur-sm transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 sm:w-auto"
+                className="home-whatsapp-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2"
               >
-                <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
-                <span>Create your own personalized creative invite — just WhatsApp us and say what you want</span>
+                <MessageCircle className="h-4 w-4 shrink-0" />
+                Create your own on WhatsApp
               </a>
             </div>
-          </motion.div>
-        </div>
+            <p className="mt-3 max-w-md text-sm text-ink-muted">We can shape your ideas into a personalized invite.</p>
+          </div>
 
-        {/* Peacock Positioned on the Right Side */}
-        <motion.div
-          initial={{ opacity: 0, x: 24 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.7, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-none relative z-10 mx-auto -mt-2 flex max-w-6xl justify-center px-4 sm:-mt-10 sm:justify-end sm:px-8 lg:-mt-14"
-          aria-hidden="true"
-        >
-          <FlowingPeacock
-            src="/assets/aistudio/Layer_6_772b865e.png"
-            width={HERO_DECOR_POSITIONS.peacock.width}
-            offsetX={HERO_DECOR_POSITIONS.peacock.offsetX}
-            offsetY={HERO_DECOR_POSITIONS.peacock.offsetY}
-            scale={HERO_DECOR_POSITIONS.peacock.scale}
-            flipHorizontal={HERO_DECOR_POSITIONS.peacock.flipHorizontal}
-            className="sm:mr-4 lg:mr-10"
-          />
-        </motion.div>
-
-        {/* Horizontal Invitation Strip */}
-        <div className="relative z-20 mx-auto mt-6 max-w-7xl px-4 sm:-mt-8 sm:px-6 lg:-mt-12 lg:px-8">
-          {SAMPLE_EXAMPLES.length === 0 ? (
-            <div className="flex justify-center pb-4">
-              <div className="aspect-[9/16] w-44 rounded-2xl border border-hairline bg-ivory-card shadow-[var(--shadow-paper)] sm:w-48" />
-            </div>
-          ) : (
-            <div className="flex gap-6 overflow-x-auto pb-4 snap-x snap-mandatory no-scrollbar lg:justify-center">
-              {SAMPLE_EXAMPLES.slice(0, 5).map((item) => (
-                <div
-                  key={item.id}
-                  className="flex shrink-0 snap-start flex-col items-center"
-                >
-                  <SampleCard
-                    sample={item}
-                    size="sm"
-                    onSelect={setActivePreview}
-                  />
-                  <div className="mt-3 rounded-full bg-ivory/78 px-4 py-1.5 text-center backdrop-blur-sm">
-                    <p className="font-site-serif text-sm font-semibold text-peacock">
-                      {item.title}
-                    </p>
-                    <p className="text-[11px] text-ink-muted">
-                      {item.category}
-                    </p>
-                  </div>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            className="home-art-stage relative mx-auto flex min-h-[470px] w-full max-w-[440px] items-center justify-center px-6 py-8 sm:min-h-[540px] sm:px-10"
+          >
+            {galleryExamples.length > 0 ? (
+              <div className="relative z-10">
+                <div className="home-art-backplate absolute inset-0 translate-x-3 translate-y-4" aria-hidden="true" />
+                <div className="home-art-frame relative -rotate-2 p-2.5">
+                  <SampleCard sample={galleryExamples[0]} size="lg" onSelect={setActivePreview} className="home-featured-card" />
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ) : (
+              <div className="home-art-frame relative z-10 flex aspect-[9/16] w-60 -rotate-2 items-center justify-center p-8 text-center">
+                <p className="font-site-serif text-2xl font-semibold text-peacock">Your celebration, beautifully invited.</p>
+              </div>
+            )}
+          </motion.div>
         </div>
       </section>
 
@@ -281,26 +227,21 @@ export function HomePage() {
             </p>
           </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-10 grid grid-cols-1 gap-x-10 sm:grid-cols-2 lg:grid-cols-3">
             {CATEGORIES.map((category) => (
               <Link
                 key={category.name}
                 to="/editor/create"
-                className="group flex h-full items-start gap-4 rounded-xl border border-hairline bg-ivory-card/92 p-6 transition-colors duration-150 hover:border-gold-warm/60 hover:bg-ivory focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
+                className="group flex h-full items-start gap-4 border-t border-hairline py-6 transition-colors duration-150 hover:border-gold-warm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
               >
                 <OccasionMotif
                   category={category.name}
                   className="h-10 w-10 shrink-0 text-peacock transition-colors duration-150 group-hover:text-gold-dark"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-site-serif text-xl font-semibold text-peacock">
-                      {category.name}
-                    </h3>
-                    <span className="text-xs font-medium text-gold-dark tabular-nums">
-                      {category.folioNumber}
-                    </span>
-                  </div>
+                  <h3 className="font-site-serif text-xl font-semibold text-peacock transition-colors group-hover:text-gold-dark">
+                    {category.name}
+                  </h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
                     {category.tagline}
                   </p>
