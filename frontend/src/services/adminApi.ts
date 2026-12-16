@@ -82,6 +82,46 @@ export interface AdminAuditLogItem {
   createdAt: string | null;
 }
 
+export interface AdminSiteExample {
+  id: string;
+  title: string;
+  category: string;
+  caption: string;
+  videoId: string;
+  posterImage: string;
+  youtubeUrl: string;
+  sortOrder: number;
+  isPublished: boolean;
+}
+
+export interface AdminSiteTestimonial {
+  id: string;
+  clientName: string;
+  eventLabel: string;
+  quote: string;
+  screenshotUrl: string;
+  sortOrder: number;
+  isPublished: boolean;
+}
+
+export interface SiteExampleInput {
+  title: string;
+  category: string;
+  caption: string;
+  youtube_url: string;
+  sort_order: number;
+  is_published: boolean;
+}
+
+export interface SiteTestimonialInput {
+  client_name: string;
+  event_label: string;
+  quote: string;
+  screenshot_url: string;
+  sort_order: number;
+  is_published: boolean;
+}
+
 export const adminApi = {
   isLoggedIn: () => Boolean(localStorage.getItem(ADMIN_TOKEN_KEY)),
   logout: () => localStorage.removeItem(ADMIN_TOKEN_KEY),
@@ -123,4 +163,27 @@ export const adminApi = {
   listLeads: (limit = 25) => adminFetch<AdminLeadsResponse>(`/leads?limit=${limit}`),
   listAuditLogs: (limit = 50, offset = 0) =>
     adminFetch<{ total: number; items: AdminAuditLogItem[] }>(`/audit-logs?limit=${limit}&offset=${offset}`),
+  listSiteContent: () => adminFetch<{ examples: AdminSiteExample[]; testimonials: AdminSiteTestimonial[] }>('/site-content'),
+  createSiteExample: (body: SiteExampleInput) => adminFetch<AdminSiteExample>('/site-content/examples', { method: 'POST', body: JSON.stringify(body) }),
+  updateSiteExample: (id: string, body: SiteExampleInput) => adminFetch<AdminSiteExample>(`/site-content/examples/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteSiteExample: (id: string) => adminFetch<{ ok: boolean }>(`/site-content/examples/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  createSiteTestimonial: (body: SiteTestimonialInput) => adminFetch<AdminSiteTestimonial>('/site-content/testimonials', { method: 'POST', body: JSON.stringify(body) }),
+  updateSiteTestimonial: (id: string, body: SiteTestimonialInput) => adminFetch<AdminSiteTestimonial>(`/site-content/testimonials/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteSiteTestimonial: (id: string) => adminFetch<{ ok: boolean }>(`/site-content/testimonials/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uploadTestimonialImage: async (file: File) => {
+    const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+    const res = await fetch(`${API_BASE}/api/admin/site-content/testimonial-image`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': file.type,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: file,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || `Admin request failed (${res.status})`);
+    }
+    return res.json() as Promise<{ url: string }>;
+  },
 };

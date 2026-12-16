@@ -6,6 +6,7 @@ import {
   Film,
   FolderOpen,
   Loader2,
+  MessageCircle,
   Plus,
   RotateCcw,
   Search,
@@ -16,6 +17,7 @@ import { GENERATED_SCENE_IMAGES } from '../data/mockInvitations';
 import { InvitationStatus, ScreenRoute } from '../types/invitation';
 import { PhoneFrame } from './PhoneFrame';
 import { listSavedInvitations, getSavedInvitation, SavedInvitationSummary } from '../services/api';
+import { COPY } from '../site/content/copy';
 
 const STATUS_FILTERS: ('All' | InvitationStatus)[] = ['All', 'Ready', 'Generating', 'Draft'];
 
@@ -126,14 +128,25 @@ export const DashboardScreen: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={startNewInvitationFlow}
-          className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-medium text-white bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] rounded-2xl shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create New Invitation</span>
-        </button>
+        <div className="flex flex-col gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={startNewInvitationFlow}
+            className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-sm font-medium text-white bg-[var(--color-peacock)] hover:bg-[var(--color-peacock-deep)] rounded-2xl shadow-sm transition-all whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create New Invitation</span>
+          </button>
+          <a
+            href={`${COPY.contactPage.whatsappUrl}?text=${encodeURIComponent('I want to create my own personalized creative invite. Here is what I want: ')}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-center text-sm font-medium text-emerald-900 transition-colors hover:bg-emerald-100"
+          >
+            <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span>Create your own personalized creative invite — just WhatsApp us and say what you want</span>
+          </a>
+        </div>
       </section>
 
       {/* Toolbar: Segmented Filter & Search */}

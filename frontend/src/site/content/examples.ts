@@ -13,7 +13,16 @@ export interface SampleExample {
   category: InvitationCategory;
   posterImage: string;
   videoFile?: string;
+  videoId?: string;
   caption: string;
+}
+
+export interface SiteTestimonial {
+  id: string;
+  clientName: string;
+  eventLabel: string;
+  quote: string;
+  screenshotUrl: string;
 }
 
 // TEMP: replace with real examples

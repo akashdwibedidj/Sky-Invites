@@ -59,7 +59,16 @@ export function ExamplePreviewModal({ sample, onClose }: ExamplePreviewModalProp
 
             <div className="flex flex-col items-center justify-center bg-ivory-soft p-6 sm:p-8 md:w-1/2">
               <div className="relative aspect-[9/16] w-52 overflow-hidden rounded-2xl border border-hairline bg-ivory-card shadow-[var(--shadow-paper)] sm:w-56">
-                {sample.videoFile ? (
+                {sample.videoId ? (
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${sample.videoId}?autoplay=1&rel=0`}
+                    title={`${sample.title} invitation video`}
+                    allow="autoplay; encrypted-media; picture-in-picture; web-share"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allowFullScreen
+                    className="h-full w-full"
+                  />
+                ) : sample.videoFile ? (
                   <>
                     <video
                       key={sample.videoFile}

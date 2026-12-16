@@ -98,6 +98,7 @@ from auth_routes import router as auth_router, get_current_user
 from leads_routes import router as leads_router
 from admin_routes import admin_auth_router, admin_router
 from payment_routes import router as payment_router, validate_razorpay_config
+from site_content_routes import router as site_content_router
 
 logger = logging.getLogger("sky_invites_api")
 logging.basicConfig(level=logging.INFO)
@@ -248,6 +249,7 @@ app.include_router(payment_router)
 app.include_router(leads_router)
 app.include_router(admin_auth_router)
 app.include_router(admin_router)
+app.include_router(site_content_router)
 
 # ── Media directory (no longer publicly mounted) ───────────────────────────────
 MEDIA_DIR = (PROJECT_ROOT / "media").resolve()

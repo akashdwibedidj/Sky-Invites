@@ -8,8 +8,9 @@ import {
   AdminOverview,
   AdminUserItem,
 } from '../services/adminApi';
+import { AdminSiteContentTab } from './AdminSiteContentTab';
 
-type Tab = 'overview' | 'users' | 'orders' | 'invitations' | 'leads' | 'audit';
+type Tab = 'overview' | 'users' | 'orders' | 'invitations' | 'leads' | 'audit' | 'site-content';
 
 export const AdminPage: React.FC = () => {
   const [authed, setAuthed] = useState(adminApi.isLoggedIn());
@@ -28,6 +29,7 @@ export const AdminPage: React.FC = () => {
   const [invitations, setInvitations] = useState<AdminInvitationItem[]>([]);
   const [leads, setLeads] = useState<AdminLeadsResponse | null>(null);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogItem[]>([]);
+  const [contentRefreshToken, setContentRefreshToken] = useState(0);
 
   const [adjustingUser, setAdjustingUser] = useState<AdminUserItem | null>(null);
   const [creditType, setCreditType] = useState<'image' | 'video'>('image');
@@ -35,6 +37,7 @@ export const AdminPage: React.FC = () => {
   const [creditReason, setCreditReason] = useState('');
 
   const loadTab = async (activeTab: Tab, query = userQuery) => {
+    if (activeTab === 'site-content') return;
     setLoading(true);
     setError(null);
     try {
@@ -135,6 +138,7 @@ export const AdminPage: React.FC = () => {
     { id: 'invitations', label: 'Invitations' },
     { id: 'leads', label: 'Leads' },
     { id: 'audit', label: 'Audit Logs' },
+    { id: 'site-content', label: 'Website Content' },
   ];
 
   if (!authed) {
@@ -187,7 +191,7 @@ export const AdminPage: React.FC = () => {
           </div>
           <div className="flex gap-2">
             <button
-              onClick={() => loadTab(tab)}
+              onClick={() => tab === 'site-content' ? setContentRefreshToken((value) => value + 1) : loadTab(tab)}
               className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-sm"
             >
               Refresh
@@ -466,6 +470,8 @@ export const AdminPage: React.FC = () => {
             </table>
           </div>
         )}
+
+        {tab === 'site-content' && <AdminSiteContentTab refreshToken={contentRefreshToken} />}
       </div>
     </div>
   );

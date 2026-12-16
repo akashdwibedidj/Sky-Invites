@@ -3,15 +3,20 @@ Admin API routes — all endpoints require an authenticated admin user (`require
 """
 
 import hmac
+import io
 import os
+import re
+from pathlib import Path
 from typing import Literal, Optional
 from uuid import uuid4
+from urllib.parse import parse_qs, urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
+from PIL import Image, UnidentifiedImageError
 
 from auth import JWT_ALGORITHM, JWT_SECRET, create_access_token
 from auth_routes import _user_out
@@ -23,6 +28,8 @@ from db import (
     Invitation,
     Order,
     Scene,
+    SiteInvitationExample,
+    SiteTestimonial,
     User,
     Waitlist,
     get_session,
@@ -99,6 +106,215 @@ def _log_audit(
             details=details,
         )
     )
+
+
+_SITE_TESTIMONIALS_DIR = Path(__file__).resolve().parent.parent / "media" / "site-content" / "testimonials"
+_SITE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _youtube_video_id(value: str) -> str:
+    parsed = urlparse(value.strip())
+    host = (parsed.hostname or "").lower()
+    video_id = ""
+    if host in {"youtu.be", "www.youtu.be"}:
+        video_id = parsed.path.strip("/").split("/")[0]
+    elif host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"}:
+        if parsed.path == "/watch":
+            video_id = parse_qs(parsed.query).get("v", [""])[0]
+        else:
+            match = re.match(r"^/(?:embed|shorts)/([^/]+)", parsed.path)
+            video_id = match.group(1) if match else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise HTTPException(status_code=422, detail="Enter a valid YouTube video URL.")
+    return video_id
+
+
+class SiteExampleRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=180)
+    category: Literal["Wedding", "Engagement", "Birthday", "Baby Shower", "Anniversary", "Corporate"]
+    caption: str = Field("", max_length=1000)
+    youtube_url: str = Field(..., min_length=8, max_length=500)
+    sort_order: int = Field(0, ge=0, le=10000)
+    is_published: bool = True
+
+
+class SiteTestimonialRequest(BaseModel):
+    client_name: str = Field(..., min_length=1, max_length=120)
+    event_label: str = Field("", max_length=120)
+    quote: str = Field("", max_length=2000)
+    screenshot_url: str = Field("", max_length=500)
+    sort_order: int = Field(0, ge=0, le=10000)
+    is_published: bool = True
+
+
+def _validate_testimonial_image_url(value: str) -> str:
+    if value and not re.fullmatch(r"/api/site-content/testimonial-images/[a-f0-9]{32}\.(?:png|jpg|webp)", value):
+        raise HTTPException(status_code=422, detail="Choose a valid uploaded screenshot.")
+    return value
+
+
+def _example_out(item: SiteInvitationExample) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "category": item.category,
+        "caption": item.caption,
+        "videoId": item.youtube_video_id,
+        "posterImage": f"https://img.youtube.com/vi/{item.youtube_video_id}/hqdefault.jpg",
+        "youtubeUrl": f"https://www.youtube.com/watch?v={item.youtube_video_id}",
+        "sortOrder": item.sort_order,
+        "isPublished": item.is_published,
+    }
+
+
+def _testimonial_out(item: SiteTestimonial) -> dict:
+    return {
+        "id": item.id,
+        "clientName": item.client_name,
+        "eventLabel": item.event_label,
+        "quote": item.quote,
+        "screenshotUrl": item.screenshot_url,
+        "sortOrder": item.sort_order,
+        "isPublished": item.is_published,
+    }
+
+
+@admin_router.get("/site-content")
+def list_site_content():
+    with get_session() as session:
+        examples = session.query(SiteInvitationExample).order_by(SiteInvitationExample.sort_order, SiteInvitationExample.created_at.desc()).all()
+        testimonials = session.query(SiteTestimonial).order_by(SiteTestimonial.sort_order, SiteTestimonial.created_at.desc()).all()
+        return {
+            "examples": [_example_out(item) for item in examples],
+            "testimonials": [_testimonial_out(item) for item in testimonials],
+        }
+
+
+@admin_router.post("/site-content/examples")
+def create_site_example(body: SiteExampleRequest):
+    video_id = _youtube_video_id(body.youtube_url)
+    with get_session() as session:
+        item = SiteInvitationExample(
+            id=uuid4().hex,
+            title=body.title.strip(),
+            category=body.category.strip(),
+            caption=body.caption.strip(),
+            youtube_video_id=video_id,
+            sort_order=body.sort_order,
+            is_published=body.is_published,
+        )
+        session.add(item)
+        session.flush()
+        return _example_out(item)
+
+
+@admin_router.put("/site-content/examples/{item_id}")
+def update_site_example(item_id: str, body: SiteExampleRequest):
+    video_id = _youtube_video_id(body.youtube_url)
+    with get_session() as session:
+        item = session.query(SiteInvitationExample).filter(SiteInvitationExample.id == item_id).first()
+        if not item:
+            raise HTTPException(status_code=404, detail="Invitation example not found.")
+        item.title = body.title.strip()
+        item.category = body.category.strip()
+        item.caption = body.caption.strip()
+        item.youtube_video_id = video_id
+        item.sort_order = body.sort_order
+        item.is_published = body.is_published
+        session.flush()
+        return _example_out(item)
+
+
+@admin_router.delete("/site-content/examples/{item_id}")
+def delete_site_example(item_id: str):
+    with get_session() as session:
+        item = session.query(SiteInvitationExample).filter(SiteInvitationExample.id == item_id).first()
+        if not item:
+            raise HTTPException(status_code=404, detail="Invitation example not found.")
+        session.delete(item)
+        return {"ok": True}
+
+
+@admin_router.post("/site-content/testimonials")
+def create_site_testimonial(body: SiteTestimonialRequest):
+    _validate_testimonial_image_url(body.screenshot_url)
+    if not body.quote.strip() and not body.screenshot_url.strip():
+        raise HTTPException(status_code=422, detail="Add testimonial text or upload a screenshot.")
+    with get_session() as session:
+        item = SiteTestimonial(
+            id=uuid4().hex,
+            client_name=body.client_name.strip(),
+            event_label=body.event_label.strip(),
+            quote=body.quote.strip(),
+            screenshot_url=body.screenshot_url.strip(),
+            sort_order=body.sort_order,
+            is_published=body.is_published,
+        )
+        session.add(item)
+        session.flush()
+        return _testimonial_out(item)
+
+
+@admin_router.put("/site-content/testimonials/{item_id}")
+def update_site_testimonial(item_id: str, body: SiteTestimonialRequest):
+    _validate_testimonial_image_url(body.screenshot_url)
+    if not body.quote.strip() and not body.screenshot_url.strip():
+        raise HTTPException(status_code=422, detail="Add testimonial text or upload a screenshot.")
+    with get_session() as session:
+        item = session.query(SiteTestimonial).filter(SiteTestimonial.id == item_id).first()
+        if not item:
+            raise HTTPException(status_code=404, detail="Testimonial not found.")
+        item.client_name = body.client_name.strip()
+        item.event_label = body.event_label.strip()
+        item.quote = body.quote.strip()
+        item.screenshot_url = body.screenshot_url.strip()
+        item.sort_order = body.sort_order
+        item.is_published = body.is_published
+        session.flush()
+        return _testimonial_out(item)
+
+
+@admin_router.delete("/site-content/testimonials/{item_id}")
+def delete_site_testimonial(item_id: str):
+    with get_session() as session:
+        item = session.query(SiteTestimonial).filter(SiteTestimonial.id == item_id).first()
+        if not item:
+            raise HTTPException(status_code=404, detail="Testimonial not found.")
+        session.delete(item)
+        return {"ok": True}
+
+
+@admin_router.post("/site-content/testimonial-image")
+async def upload_testimonial_image(request: Request):
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"image/png", "image/jpeg", "image/webp"}:
+        raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, or WebP image.")
+    chunks = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > _SITE_IMAGE_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Screenshot must be 5 MB or smaller.")
+        chunks.append(chunk)
+    data = b"".join(chunks)
+    try:
+        image = Image.open(io.BytesIO(data))
+        image_format = (image.format or "").upper()
+        if image.width * image.height > 20_000_000:
+            raise HTTPException(status_code=413, detail="Screenshot dimensions must be 20 megapixels or smaller.")
+        image.verify()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, or WebP image.")
+    extensions = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+    if image_format not in extensions:
+        raise HTTPException(status_code=415, detail="Upload a PNG, JPEG, or WebP image.")
+    expected_format = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}[content_type]
+    if image_format != expected_format:
+        raise HTTPException(status_code=415, detail="Image content does not match its file type.")
+    _SITE_TESTIMONIALS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid4().hex}.{extensions[image_format]}"
+    (_SITE_TESTIMONIALS_DIR / filename).write_bytes(data)
+    return {"url": f"/api/site-content/testimonial-images/{filename}"}
 
 
 @admin_router.get("/overview")

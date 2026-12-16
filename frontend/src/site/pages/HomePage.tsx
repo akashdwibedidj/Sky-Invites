@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  MessageCircle,
 } from 'lucide-react';
 import {
   CATEGORIES,
@@ -19,7 +20,7 @@ import {
   WAITLIST_INITIAL_COUNT,
 } from '../mock/data';
 import { COPY } from '../content/copy';
-import { SAMPLE_EXAMPLES, type SampleExample } from '../content/examples';
+import { SAMPLE_EXAMPLES, type SampleExample, type SiteTestimonial } from '../content/examples';
 import * as api from '../services/siteApi';
 import type { InvitationCategory } from '../types';
 import { SampleCard } from '../components/SampleCard';
@@ -85,6 +86,8 @@ export function HomePage() {
   const navigate = useNavigate();
   const [selectedCategory, setSelectedCategory] = useState<'All' | InvitationCategory>('All');
   const [activePreview, setActivePreview] = useState<SampleExample | null>(null);
+  const [managedExamples, setManagedExamples] = useState<SampleExample[]>([]);
+  const [testimonials, setTestimonials] = useState<SiteTestimonial[]>([]);
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
 
   // Waitlist form state
@@ -100,22 +103,34 @@ export function HomePage() {
   const galleryScrollRef = useRef<HTMLDivElement>(null);
   const waitlistRef = useRef<HTMLElement>(null);
 
+  useEffect(() => {
+    api.getSiteContent().then((content) => {
+      setManagedExamples(content.examples);
+      setTestimonials(content.testimonials);
+    }).catch(() => {});
+  }, []);
+
+  const galleryExamples = useMemo(
+    () => [...managedExamples, ...SAMPLE_EXAMPLES],
+    [managedExamples],
+  );
+
   const availableCategories = useMemo(() => {
     const seen = new Set<InvitationCategory>();
     const list: InvitationCategory[] = [];
-    for (const item of SAMPLE_EXAMPLES) {
+    for (const item of galleryExamples) {
       if (!seen.has(item.category)) {
         seen.add(item.category);
         list.push(item.category);
       }
     }
     return list;
-  }, []);
+  }, [galleryExamples]);
 
   const filteredExamples = useMemo(() => {
-    if (selectedCategory === 'All') return SAMPLE_EXAMPLES;
-    return SAMPLE_EXAMPLES.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+    if (selectedCategory === 'All') return galleryExamples;
+    return galleryExamples.filter((item) => item.category === selectedCategory);
+  }, [galleryExamples, selectedCategory]);
 
   const scrollToWaitlist = () => {
     waitlistRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -181,7 +196,7 @@ export function HomePage() {
               {COPY.home.hero.subline}
             </p>
 
-            <div className="mt-8 flex items-center justify-center">
+            <div className="mt-8 flex flex-col items-center justify-center gap-3">
               <Link
                 to="/editor/create"
                 className="btn-glass-peacock inline-flex w-full items-center justify-center gap-2 px-8 py-3.5 text-sm font-medium sm:w-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
@@ -189,6 +204,15 @@ export function HomePage() {
                 {COPY.home.hero.ctaPrimary}
                 <ArrowRight className="h-4 w-4" />
               </Link>
+              <a
+                href={`${COPY.contactPage.whatsappUrl}?text=${encodeURIComponent('I want to create my own personalized creative invite. Here is what I want: ')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-emerald-200 bg-white/85 px-5 py-3 text-sm font-medium text-emerald-900 shadow-sm backdrop-blur-sm transition-colors hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 sm:w-auto"
+              >
+                <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
+                <span>Create your own personalized creative invite — just WhatsApp us and say what you want</span>
+              </a>
             </div>
           </motion.div>
         </div>
@@ -387,7 +411,7 @@ export function HomePage() {
             </div>
           </div>
 
-          {SAMPLE_EXAMPLES.length > 0 && (
+          {galleryExamples.length > 0 && (
             <>
               {availableCategories.length > 1 && (
                 <div
@@ -446,6 +470,29 @@ export function HomePage() {
           )}
         </div>
       </section>
+
+      {testimonials.length > 0 && (
+        <section className="bg-ivory/74 py-16 backdrop-blur-md sm:py-20" aria-labelledby="client-stories-heading">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <div className="mb-8 text-center">
+              <p className="text-xs font-medium uppercase tracking-[0.16em] text-gold-dark">Kind words from clients</p>
+              <h2 id="client-stories-heading" className="mt-2 font-site-serif text-3xl font-semibold text-peacock sm:text-4xl">Celebrations made personal</h2>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {testimonials.map((item) => (
+                <article key={item.id} className="overflow-hidden rounded-2xl border border-white/70 bg-ivory-card shadow-[var(--shadow-paper)]">
+                  {item.screenshotUrl && <img src={item.screenshotUrl} alt={`Message from ${item.clientName}`} loading="lazy" className="max-h-80 w-full bg-ivory-soft object-contain" />}
+                  <div className="p-5">
+                    {item.quote && <blockquote className="whitespace-pre-wrap border-l-2 border-gold/60 pl-3 text-sm leading-relaxed text-ink">{item.quote}</blockquote>}
+                    <p className="mt-4 font-medium text-peacock">{item.clientName}</p>
+                    {item.eventLabel && <p className="mt-0.5 text-xs text-ink-muted">{item.eventLabel}</p>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* 6. FEATURES */}
       <section className="bg-ivory/74 py-20 backdrop-blur-md sm:py-24">

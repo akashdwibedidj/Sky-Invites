@@ -178,6 +178,32 @@ class BusinessEnquiry(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
+class SiteInvitationExample(Base):
+    __tablename__ = "site_invitation_examples"
+
+    id = Column(String(64), primary_key=True)
+    title = Column(String(180), nullable=False)
+    category = Column(String(50), nullable=False)
+    caption = Column(Text, nullable=False, server_default="")
+    youtube_video_id = Column(String(11), nullable=False)
+    sort_order = Column(Integer, nullable=False, server_default="0")
+    is_published = Column(Boolean, nullable=False, server_default="true")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class SiteTestimonial(Base):
+    __tablename__ = "site_testimonials"
+
+    id = Column(String(64), primary_key=True)
+    client_name = Column(String(120), nullable=False)
+    event_label = Column(String(120), nullable=False, server_default="")
+    quote = Column(Text, nullable=False, server_default="")
+    screenshot_url = Column(Text, nullable=False, server_default="")
+    sort_order = Column(Integer, nullable=False, server_default="0")
+    is_published = Column(Boolean, nullable=False, server_default="true")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 def _get_engine():
     global _engine, _SessionLocal
     if _engine is None:

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { Play } from 'lucide-react';
 import type { SampleExample } from '../content/examples';
 
 interface SampleCardProps {
@@ -74,6 +75,13 @@ export function SampleCard({
             isHovering ? 'opacity-100' : 'opacity-0'
           }`}
         />
+      )}
+      {sample.videoId && (
+        <span className="absolute inset-0 flex items-center justify-center bg-peacock-deep/10">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-ivory/90 text-peacock shadow-lg">
+            <Play className="ml-0.5 h-5 w-5 fill-current" />
+          </span>
+        </span>
       )}
     </button>
   );

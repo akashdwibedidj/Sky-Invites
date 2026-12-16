@@ -5,6 +5,7 @@
  */
 
 import { COPY } from '../content/copy';
+import type { SampleExample, SiteTestimonial } from '../content/examples';
 import { MOCK_INVITATIONS } from '../mock/data';
 import type {
   AuthResponse,
@@ -23,6 +24,19 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 const TOKEN_STORAGE_KEY = 'sky_invites_token';
+
+export async function getSiteContent(): Promise<{ examples: SampleExample[]; testimonials: SiteTestimonial[] }> {
+  const content = await request<{ examples: SampleExample[]; testimonials: SiteTestimonial[] }>('/api/site-content');
+  return {
+    ...content,
+    testimonials: content.testimonials.map((item) => ({
+      ...item,
+      screenshotUrl: item.screenshotUrl.startsWith('/')
+        ? `${API_BASE_URL}${item.screenshotUrl}`
+        : item.screenshotUrl,
+    })),
+  };
+}
 
 let memoryToken: string | null = null;
 
