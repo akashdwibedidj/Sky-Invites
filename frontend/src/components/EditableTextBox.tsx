@@ -192,7 +192,7 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
           editable ? 'cursor-move select-none' : ''
         } ${
           isSelected
-            ? 'ring-1.5 ring-[#B88B58] rounded px-1.5 py-0.5 bg-black/15'
+            ? 'ring-1.5 ring-[var(--color-gold)] rounded px-1.5 py-0.5 bg-black/15'
             : editable
               ? 'hover:ring-1 hover:ring-white/40 rounded px-1.5 py-0.5'
               : ''
@@ -240,14 +240,14 @@ export const EditableTextBox: React.FC<EditableTextBoxProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               title="Drag to resize width"
-              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full bg-[#B88B58] border border-white shadow cursor-ew-resize"
+              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full bg-[var(--color-gold)] border border-white shadow cursor-ew-resize"
             />
             <div
               onPointerDown={handlePointerDownResize('resize-right')}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               title="Drag to resize width"
-              className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full bg-[#B88B58] border border-white shadow cursor-ew-resize"
+              className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full bg-[var(--color-gold)] border border-white shadow cursor-ew-resize"
             />
           </>
         )}

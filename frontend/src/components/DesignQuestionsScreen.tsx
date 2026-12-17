@@ -195,7 +195,7 @@ export const DesignQuestionsScreen: React.FC = () => {
                         }}
                         className={`text-left rounded-xl border p-2.5 transition flex flex-col gap-2 ${
                           selected
-                            ? 'border-amber-600 bg-amber-50/60 ring-2 ring-amber-500/30'
+                            ? 'border-[var(--color-accent)] bg-[var(--color-ivory-soft)] ring-2 ring-[var(--color-accent)]/30'
                             : 'border-stone-200 hover:border-stone-300 bg-white'
                         }`}
                       >
@@ -263,7 +263,7 @@ export const DesignQuestionsScreen: React.FC = () => {
                         }}
                         className={`px-4 py-2 rounded-full text-sm font-medium border transition ${
                           selected
-                            ? 'border-amber-600 bg-amber-600 text-white'
+                            ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-peacock-deep)]'
                             : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300'
                         }`}
                       >
@@ -320,7 +320,7 @@ export const DesignQuestionsScreen: React.FC = () => {
                         onClick={() => setPersonalTouch(selected ? '' : sug)}
                         className={`px-3.5 py-1.5 rounded-full text-sm border transition ${
                           selected
-                            ? 'border-amber-600 bg-amber-50 text-amber-900 font-medium'
+                            ? 'border-[var(--color-accent)] bg-[var(--color-ivory-soft)] text-[var(--color-peacock)] font-medium'
                             : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300'
                         }`}
                       >
@@ -359,7 +359,7 @@ export const DesignQuestionsScreen: React.FC = () => {
           <button
             type="button"
             onClick={handleGenerate}
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition"
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-[var(--color-peacock-deep)] text-sm font-semibold shadow-sm transition"
           >
             <Sparkles className="w-4 h-4" />
             Generate Invitation

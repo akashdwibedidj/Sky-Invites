@@ -474,7 +474,7 @@ const PipelineCard: React.FC<{ node: AgentPipelineNode; compact?: boolean }> = (
             node.status === 'done'
               ? 'text-emerald-700'
               : node.status === 'running'
-                ? 'text-[#9A6F3D]'
+                ? 'text-[var(--color-gold-dark)]'
                 : 'text-stone-400'
           }`}
         >

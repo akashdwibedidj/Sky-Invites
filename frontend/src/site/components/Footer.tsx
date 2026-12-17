@@ -5,7 +5,7 @@ import { COPY } from '../content/copy';
 
 export function Footer() {
   return (
-    <footer className="border-t border-white/50 bg-ivory/80 backdrop-blur-md">
+    <footer className="border-t border-hairline bg-ivory-card">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
           <div className="space-y-2">

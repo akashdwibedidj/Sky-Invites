@@ -53,7 +53,7 @@ export const CreateTypeScreen: React.FC = () => {
             className="group text-left rounded-2xl border border-stone-200 bg-white p-6 hover:border-[var(--color-peacock)] hover:shadow-[0_10px_30px_rgba(184,139,88,0.10)] transition-all flex flex-col justify-between gap-6 cursor-pointer"
           >
             <div>
-              <div className="w-11 h-11 rounded-xl bg-[var(--color-ivory-soft)] border border-[var(--color-hairline)] text-[#9A6F3D] flex items-center justify-center mb-4 group-hover:bg-[var(--color-peacock)] group-hover:text-white group-hover:border-[var(--color-peacock)] transition-colors">
+              <div className="w-11 h-11 rounded-xl bg-[var(--color-ivory-soft)] border border-[var(--color-hairline)] text-[var(--color-gold-dark)] flex items-center justify-center mb-4 group-hover:bg-[var(--color-peacock)] group-hover:text-white group-hover:border-[var(--color-peacock)] transition-colors">
                 {TYPE_ICONS[item.type]}
               </div>
               <h2 className="font-serif text-xl font-semibold text-stone-900">

@@ -214,7 +214,7 @@ export const DetailsFormScreen: React.FC = () => {
             <button
               type="button"
               onClick={handleAddEvent}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--color-peacock)] bg-[var(--color-ivory-soft)] hover:bg-[#F3EBD9] border border-[var(--color-hairline)] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--color-peacock)] bg-[var(--color-ivory-soft)] hover:bg-[var(--color-ivory)] border border-[var(--color-hairline)] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Event Row</span>
@@ -227,7 +227,7 @@ export const DetailsFormScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddEvent}
-                className="mt-3 text-xs font-medium text-[#9A6F3D] hover:underline cursor-pointer"
+                className="mt-3 text-xs font-medium text-[var(--color-gold-dark)] hover:underline cursor-pointer"
               >
                 + Add your first ceremony or event
               </button>

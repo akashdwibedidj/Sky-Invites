@@ -316,7 +316,7 @@ export const DashboardScreen: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openInvitation(inv.id)}
-                      className="text-xs font-medium text-[#9A6F3D] hover:text-[#7D572C] transition-colors cursor-pointer"
+                      className="text-xs font-medium text-[var(--color-gold-dark)] hover:text-[var(--color-peacock)] transition-colors cursor-pointer"
                     >
                       {inv.status === 'Ready'
                         ? 'Open in Compose →'

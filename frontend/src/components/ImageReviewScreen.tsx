@@ -761,7 +761,7 @@ export const ImageReviewScreen: React.FC = () => {
                 type="button"
                 disabled={regenLimitReached || isImageBusy}
                 onClick={handleRegenerate}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-stone-800 bg-[var(--color-ivory-soft)] hover:bg-[#F2E9D7] border border-[var(--color-hairline)] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-stone-800 bg-[var(--color-ivory-soft)] hover:bg-[var(--color-ivory)] border border-[var(--color-hairline)] rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
                 <span>{regenLimitReached ? 'Regeneration used' : 'Regenerate image Â· Free regeneration'}</span>

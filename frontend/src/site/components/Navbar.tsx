@@ -26,7 +26,7 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/50 bg-ivory/65 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-hairline bg-ivory-card/95">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Brand logo */}
         <Link
@@ -116,7 +116,7 @@ export function Navbar() {
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? COPY.nav.closeMenuLabel : COPY.nav.openMenuLabel}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/60 bg-ivory/60 text-peacock backdrop-blur-md md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ivory text-peacock transition-colors hover:bg-ivory-soft md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-peacock"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -125,7 +125,7 @@ export function Navbar() {
 
       {/* Mobile navigation drawer */}
       {mobileOpen && (
-        <div className="border-t border-white/50 bg-ivory/92 px-4 py-5 backdrop-blur-md md:hidden">
+        <div className="border-t border-hairline bg-ivory-card px-4 py-5 md:hidden">
           <nav className="flex flex-col space-y-3 text-base font-medium text-peacock">
             <a
               href="#how-it-works"

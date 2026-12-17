@@ -143,7 +143,7 @@ export const AdminPage: React.FC = () => {
 
   if (!authed) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <div className="admin-shell min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <form
           onSubmit={handleAdminLogin}
           className="w-full max-w-sm p-6 rounded-lg bg-slate-900 border border-slate-800 space-y-4"
@@ -182,7 +182,7 @@ export const AdminPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
+    <div className="admin-shell min-h-screen bg-slate-950 text-slate-100 p-6">
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex items-center justify-between">
           <div>

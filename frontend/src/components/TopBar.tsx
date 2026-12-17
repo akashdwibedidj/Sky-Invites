@@ -47,7 +47,7 @@ export const TopBar: React.FC = () => {
   const hasScenes = (activeInvitation?.scenes.length ?? 0) > 0;
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200/80">
+    <header className="sticky top-0 z-40 bg-[var(--color-ivory-card)] border-b border-[var(--color-hairline)]">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
         {/* Zone 1: Brand logo */}
         <Link
@@ -89,7 +89,7 @@ export const TopBar: React.FC = () => {
                     <span
                       className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold tabular-nums ${
                         isCurrent
-                          ? 'bg-[var(--color-peacock)] text-white'
+                          ? 'bg-[var(--color-accent)] text-[var(--color-peacock-deep)]'
                           : isCompleted
                             ? 'bg-stone-800 text-white'
                             : 'bg-stone-100 text-stone-500'
@@ -100,9 +100,7 @@ export const TopBar: React.FC = () => {
                     <span>{stage.label}</span>
                   </button>
                   {idx < WORKFLOW_STAGES.length - 1 && (
-                    <span className="text-stone-300 text-xs select-none" aria-hidden="true">
-                      →
-                    </span>
+                    <span className="h-px w-3 shrink-0 bg-stone-300" aria-hidden="true" />
                   )}
                 </React.Fragment>
               );
@@ -157,7 +155,7 @@ export const TopBar: React.FC = () => {
 
       {/* Compact mobile/tablet 6-stage stepper */}
       {isWorkflow && (
-        <div className="lg:hidden border-t border-stone-100 bg-stone-50/70 px-4 py-2 overflow-x-auto">
+        <div className="lg:hidden border-t border-[var(--color-hairline)] bg-[var(--color-ivory)] px-4 py-2 overflow-x-auto">
           <div className="flex items-center gap-2 min-w-max">
             {WORKFLOW_STAGES.map((stage, idx) => {
               const isCurrent = activeStep === stage.step;
@@ -171,7 +169,7 @@ export const TopBar: React.FC = () => {
                     onClick={() => isReachable && navigateTo(stage.screen)}
                     className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
                       isCurrent
-                        ? 'bg-[var(--color-peacock)] text-white'
+                        ? 'bg-[var(--color-accent)] text-[var(--color-peacock-deep)]'
                         : isReachable
                           ? 'text-stone-600 hover:bg-stone-200/60'
                           : 'text-stone-300'

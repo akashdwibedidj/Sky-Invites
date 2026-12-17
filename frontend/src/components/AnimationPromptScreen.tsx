@@ -259,7 +259,7 @@ export const AnimationPromptScreen: React.FC = () => {
                           st === 'done'
                             ? 'text-emerald-700'
                             : st === 'generating'
-                              ? 'text-[#9A6F3D]'
+                              ? 'text-[var(--color-gold-dark)]'
                               : 'text-stone-400'
                         }`}
                       >
@@ -391,7 +391,7 @@ export const AnimationPromptScreen: React.FC = () => {
                       {plan.shouldMove.map((item, idx) => (
                         <span
                           key={idx}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--color-ivory-soft)] border border-[var(--color-hairline)] text-[#855D30] text-xs"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--color-ivory-soft)] border border-[var(--color-hairline)] text-[var(--color-gold-dark)] text-xs"
                         >
                           {item}
                         </span>

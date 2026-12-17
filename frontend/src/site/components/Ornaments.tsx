@@ -35,22 +35,22 @@ export function MughalJharokhaFrame({ className = '' }: { className?: string }) 
       className={`pointer-events-none select-none ${className}`}
       aria-hidden="true"
     >
-      <rect x="10" y="10" width="260" height="478" rx="3" stroke="#A87F32" strokeWidth="1" />
-      <rect x="15" y="15" width="250" height="468" rx="2" stroke="#C89F4E" strokeWidth="0.6" />
+      <rect x="10" y="10" width="260" height="478" rx="3" stroke="var(--color-gold-warm)" strokeWidth="1" />
+      <rect x="15" y="15" width="250" height="468" rx="2" stroke="var(--color-gold)" strokeWidth="0.6" />
       <path
         d="M24 462V126C24 108 38 96 52 90C54 74 68 62 84 60C90 44 108 34 126 36C132 24 140 20 140 20C140 20 148 24 154 36C172 34 190 44 196 60C212 62 226 74 228 90C242 96 256 108 256 126V462H24Z"
-        stroke="#0E3A3C"
+        stroke="var(--color-peacock)"
         strokeWidth="1.15"
       />
       <path
         d="M30 456V130C30 114 42 103 55 98C57 83 70 72 86 70C92 55 109 46 127 48C133 37 140 33 140 33C140 33 147 37 153 48C171 46 188 55 194 70C210 72 223 83 225 98C238 103 250 114 250 130V456H30Z"
-        stroke="#A87F32"
+        stroke="var(--color-gold-warm)"
         strokeWidth="0.75"
       />
-      <circle cx="140" cy="15" r="2" fill="#A87F32" />
+      <circle cx="140" cy="15" r="2" fill="var(--color-gold-warm)" />
       <path
         d="M126 438L140 428L154 438L140 448Z"
-        stroke="#A87F32"
+        stroke="var(--color-gold-warm)"
         strokeWidth="0.9"
       />
     </svg>

@@ -149,13 +149,13 @@
 }
 
 @theme {
-  /* Editor tokens (unchanged) */
-  --font-serif: "Playfair Display", Georgia, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --color-accent: #B88B58;
-  --color-accent-hover: #A27644;
-  --color-rose-gold: #B77C72;
-  --color-surface: #FAF9F6;
+  /* Shared type and action tokens */
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Jost", system-ui, -apple-system, sans-serif;
+  --color-accent: #FFA726;
+  --color-accent-hover: #E68A00;
+  --color-rose-gold: #D98528;
+  --color-surface: #F4F7FC;
 
   /* Site shell tokens (site-scoped names to avoid colliding with editor) */
   --font-site-serif: "Cormorant Garamond", Georgia, serif;
@@ -163,32 +163,32 @@
   --font-site-script: "Pinyon Script", cursive;
   --font-site-display-script: "Great Vibes", cursive;
 
-  /* Quiet Cotton Paper & Peacock Green + Brass Gold Palette */
-  --color-ivory: #FAF7F0;
-  --color-ivory-soft: #F2EDE2;
+  /* Sky Invites: deep navy, marigold, and cool invitation paper */
+  --color-ivory: #F4F7FC;
+  --color-ivory-soft: #E9EFF8;
   --color-ivory-card: #FFFDF8;
-  --color-peacock: #0E3A3C;
-  --color-peacock-deep: #082628;
-  --color-peacock-soft: #184E50;
-  --color-gold: #C89F4E;
-  --color-gold-warm: #A87F32;
-  --color-gold-dark: #7A581B;
-  --color-ink: #172627;
-  --color-ink-muted: #495A5B;
-  --color-hairline: #DCD5C7;
+  --color-peacock: #112854;
+  --color-peacock-deep: #0A1A38;
+  --color-peacock-soft: #284574;
+  --color-gold: #FFA726;
+  --color-gold-warm: #E68A00;
+  --color-gold-dark: #925400;
+  --color-ink: #17243A;
+  --color-ink-muted: #58677D;
+  --color-hairline: #DCE4EF;
 
   --radius-card: 0.75rem;
   --radius-control: 0.5rem;
 
-  --shadow-editorial: 0 18px 42px -18px rgba(8, 38, 40, 0.16);
-  --shadow-paper: 0 20px 44px -16px rgba(8, 38, 40, 0.2), 0 1px 3px rgba(8, 38, 40, 0.08);
+  --shadow-editorial: 0 18px 42px -18px rgba(17, 40, 84, 0.16);
+  --shadow-paper: 0 20px 44px -16px rgba(17, 40, 84, 0.18), 0 1px 3px rgba(17, 40, 84, 0.08);
 }
 
 @layer base {
   body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #FFFFFF;
-    color: #1C1917;
+    font-family: "Jost", system-ui, -apple-system, sans-serif;
+    background-color: #F4F7FC;
+    color: #17243A;
   }
 }
 
@@ -197,6 +197,17 @@
   font-family: var(--font-site-sans);
   background-color: var(--color-ivory);
   color: var(--color-ink);
+  --color-stone-50: #F4F7FC;
+  --color-stone-100: #E9EFF8;
+  --color-stone-200: #DCE4EF;
+  --color-stone-300: #C5D1E2;
+  --color-stone-400: #9AAAC1;
+  --color-stone-500: #71829A;
+  --color-stone-600: #58677D;
+  --color-stone-700: #40516D;
+  --color-stone-800: #263A5C;
+  --color-stone-900: #17243A;
+  --color-stone-950: #0A1A38;
 }
 
 .editor-layout h1,
@@ -222,12 +233,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #E5E2DC;
+  background: #DCE4EF;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #D1CCC2;
+  background: #C5D1E2;
 }
 
 /* ── Site Shell Layout Scoping ───────────────────────────────────────────── */
@@ -353,84 +364,44 @@
   will-change: transform;
 }
 
-/* Rounded Frosted-Glass Buttons with Sweeping Sheen on Hover */
+/* Shared brand buttons */
 .btn-glass-peacock,
 .btn-glass-light {
   position: relative;
   overflow: hidden;
   border-radius: 9999px;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms ease,
     background-color 200ms ease,
     border-color 200ms ease,
     box-shadow 200ms ease;
 }
 
 .btn-glass-peacock {
-  background: linear-gradient(
-    135deg,
-    rgba(20, 74, 76, 0.88) 0%,
-    rgba(11, 49, 51, 0.82) 100%
-  );
-  border: 1px solid rgba(255, 253, 248, 0.34);
-  color: #FAF7F0;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.32),
-    0 12px 28px -10px rgba(8, 38, 40, 0.45);
+  background: #112854;
+  border: 1px solid #112854;
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px -12px rgba(17, 40, 84, 0.6);
 }
 
 .btn-glass-peacock:hover {
-  transform: translateY(-1px) scale(1.015);
-  background: linear-gradient(
-    135deg,
-    rgba(24, 86, 88, 0.95) 0%,
-    rgba(14, 58, 60, 0.92) 100%
-  );
-  border-color: rgba(255, 253, 248, 0.52);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.44),
-    0 16px 32px -10px rgba(8, 38, 40, 0.55);
+  transform: translateY(-1px);
+  background: #193765;
+  border-color: #193765;
+  box-shadow: 0 10px 22px -12px rgba(17, 40, 84, 0.65);
 }
 
 .btn-glass-light {
-  background: rgba(255, 253, 248, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  color: #0E3A3C;
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.85),
-    0 8px 22px -10px rgba(8, 38, 40, 0.22);
+  background: #FFFDF8;
+  border: 1px solid rgba(17, 40, 84, 0.14);
+  color: #112854;
+  box-shadow: 0 6px 18px -12px rgba(17, 40, 84, 0.35);
 }
 
 .btn-glass-light:hover {
-  transform: translateY(-1px) scale(1.015);
-  background: rgba(255, 253, 248, 0.82);
-  border-color: rgba(14, 58, 60, 0.35);
-}
-
-.btn-glass-peacock::after,
-.btn-glass-light::after {
-  content: "";
-  position: absolute;
-  top: -20%;
-  left: -65%;
-  width: 48%;
-  height: 140%;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.45) 50%,
-    transparent 100%
-  );
-  transform: skewX(-22deg);
-  pointer-events: none;
-  transition: left 550ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.btn-glass-peacock:hover::after,
-.btn-glass-light:hover::after {
-  left: 130%;
+  transform: translateY(-1px);
+  background: #FFFFFF;
+  border-color: rgba(17, 40, 84, 0.3);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -441,46 +412,14 @@
   scrollbar-width: none;
 }
 
-/* Home page palette: keep the new brand treatment scoped to the landing route. */
-.site-layout:has(.home-page) {
-  --color-ivory: #F4F7FC;
-  --color-ivory-soft: #E9EFF8;
-  --color-ivory-card: #FFFFFF;
-  --color-peacock: #112854;
-  --color-peacock-deep: #0A1A38;
-  --color-peacock-soft: #284574;
-  --color-gold: #FFA726;
-  --color-gold-warm: #E68A00;
-  --color-gold-dark: #9A5700;
-  --color-ink: #17243A;
-  --color-ink-muted: #58677D;
-  --color-hairline: #DCE4EF;
-  --shadow-editorial: 0 18px 42px -18px rgba(17, 40, 84, 0.16);
-  --shadow-paper: 0 20px 44px -16px rgba(17, 40, 84, 0.18), 0 1px 3px rgba(17, 40, 84, 0.08);
-}
-
-.site-layout:has(.home-page) .btn-glass-peacock {
-  background: linear-gradient(135deg, #193765 0%, #112854 100%);
-  color: #FFFFFF;
-  box-shadow: 0 10px 24px -10px rgba(17, 40, 84, 0.48), inset 0 1px rgba(255, 255, 255, 0.2);
-}
-
-.site-layout:has(.home-page) .btn-glass-peacock:hover {
-  background: linear-gradient(135deg, #25487A 0%, #173362 100%);
-}
-
-.site-layout:has(.home-page) .btn-glass-light {
-  color: #112854;
-}
-
 .home-primary-cta {
-  background: linear-gradient(135deg, #193765, #112854);
-  box-shadow: 0 10px 24px -8px rgba(17, 40, 84, 0.5), inset 0 1px rgba(255, 255, 255, 0.18);
+  background: #112854;
+  box-shadow: 0 8px 20px -12px rgba(17, 40, 84, 0.6);
 }
 
 .home-primary-cta:hover {
-  background: linear-gradient(135deg, #25487A, #173362);
-  box-shadow: 0 14px 28px -8px rgba(17, 40, 84, 0.48), inset 0 1px rgba(255, 255, 255, 0.2);
+  background: #193765;
+  box-shadow: 0 10px 22px -12px rgba(17, 40, 84, 0.65);
 }
 
 .home-whatsapp-cta {
@@ -514,6 +453,40 @@
 .home-art-backplate {
   background: #112854;
   box-shadow: 0 12px 26px -16px rgba(17, 40, 84, 0.65);
+}
+
+.admin-shell {
+  font-family: var(--font-site-sans);
+  color: #17243A;
+  --color-slate-50: #FFFFFF;
+  --color-slate-100: #17243A;
+  --color-slate-200: #263A5C;
+  --color-slate-300: #40516D;
+  --color-slate-400: #58677D;
+  --color-slate-500: #71829A;
+  --color-slate-600: #58677D;
+  --color-slate-700: #C5D1E2;
+  --color-slate-800: #DCE4EF;
+  --color-slate-900: #FFFFFF;
+  --color-slate-950: #EDF3FC;
+}
+
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3 {
+  font-family: var(--font-site-serif);
+}
+
+.admin-shell .bg-indigo-600 {
+  background-color: #112854;
+}
+
+.admin-shell .bg-indigo-600:hover {
+  background-color: #193765;
+}
+
+.admin-shell .bg-indigo-500 {
+  background-color: #193765;
 }
 
 @media (prefers-reduced-motion: reduce) {

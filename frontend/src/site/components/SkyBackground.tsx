@@ -11,7 +11,7 @@ export function SkyBackground() {
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(180deg, #7EB6DF 0%, #A9D3EE 28%, #D6EAF6 60%, #F4EEDF 84%, #FAF3E3 100%)',
+            'linear-gradient(180deg, #8FB4DC 0%, #C6D8ED 28%, #E5EDF7 60%, #FFF0D9 84%, #FFF8ED 100%)',
         }}
       />
 
@@ -20,7 +20,7 @@ export function SkyBackground() {
         className="absolute inset-x-0 top-0 h-[72vh]"
         style={{
           background:
-            'radial-gradient(ellipse 70% 55% at 22% 12%, rgba(255, 236, 179, 0.62) 0%, rgba(255, 244, 212, 0.24) 45%, transparent 78%)',
+            'radial-gradient(ellipse 70% 55% at 22% 12%, rgba(255, 198, 112, 0.46) 0%, rgba(255, 231, 188, 0.2) 45%, transparent 78%)',
         }}
       />
 
@@ -32,7 +32,7 @@ export function SkyBackground() {
             className="animate-sun-pulse absolute -inset-16 rounded-full blur-3xl"
             style={{
               background:
-                'radial-gradient(circle, rgba(255, 232, 162, 0.72) 0%, rgba(255, 214, 122, 0.28) 45%, transparent 75%)',
+                'radial-gradient(circle, rgba(255, 167, 38, 0.48) 0%, rgba(255, 198, 112, 0.2) 45%, transparent 75%)',
             }}
           />
 
@@ -41,7 +41,7 @@ export function SkyBackground() {
             className="animate-sun-rays absolute -inset-12 rounded-full opacity-35 blur-md"
             style={{
               background:
-                'conic-gradient(from 0deg, transparent 0deg, rgba(255,248,214,0.65) 18deg, transparent 36deg, transparent 72deg, rgba(255,244,198,0.5) 90deg, transparent 108deg, transparent 144deg, rgba(255,248,214,0.6) 162deg, transparent 180deg, transparent 216deg, rgba(255,244,198,0.5) 234deg, transparent 252deg, transparent 288deg, rgba(255,248,214,0.6) 306deg, transparent 324deg)',
+                'conic-gradient(from 0deg, transparent 0deg, rgba(255,238,208,0.5) 18deg, transparent 36deg, transparent 72deg, rgba(255,210,148,0.38) 90deg, transparent 108deg, transparent 144deg, rgba(255,238,208,0.48) 162deg, transparent 180deg, transparent 216deg, rgba(255,210,148,0.38) 234deg, transparent 252deg, transparent 288deg, rgba(255,238,208,0.48) 306deg, transparent 324deg)',
             }}
           />
 
@@ -50,7 +50,7 @@ export function SkyBackground() {
             className="animate-sun-pulse absolute h-28 w-28 rounded-full blur-lg sm:h-36 sm:w-36"
             style={{
               background:
-                'radial-gradient(circle, rgba(255, 252, 235, 0.95) 0%, rgba(255, 228, 150, 0.55) 60%, transparent 100%)',
+                'radial-gradient(circle, rgba(255, 252, 242, 0.95) 0%, rgba(255, 214, 150, 0.5) 60%, transparent 100%)',
             }}
           />
 
@@ -59,7 +59,7 @@ export function SkyBackground() {
             className="relative h-16 w-16 rounded-full sm:h-20 sm:w-20"
             style={{
               background:
-                'radial-gradient(circle at 45% 45%, #FFFFFF 0%, #FFF7D6 55%, #FFE08C 100%)',
+                'radial-gradient(circle at 45% 45%, #FFFFFF 0%, #FFF3D8 55%, #FFA726 100%)',
               boxShadow:
                 '0 0 42px 14px rgba(255, 234, 168, 0.85), 0 0 96px 36px rgba(255, 212, 118, 0.45)',
             }}

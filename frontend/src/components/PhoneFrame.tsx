@@ -154,7 +154,7 @@ const AnimatedTextLine: React.FC<{
   const wrapperClass = `max-w-full break-words ${
     onSelect
       ? `cursor-pointer rounded px-1.5 py-0.5 transition-all ${
-          isSelected ? 'ring-1 ring-[#B88B58] bg-black/15' : 'hover:bg-black/10'
+          isSelected ? 'ring-1 ring-[var(--color-gold)] bg-black/15' : 'hover:bg-black/10'
         }`
       : ''
   }`;
@@ -414,7 +414,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-b from-[#FAF7F2] via-[#F2E9DA] to-[#E8DAC3] flex flex-col items-center justify-center p-6 text-center">
-            <Sparkles className="w-6 h-6 text-[#B88B58]/60 mb-2" />
+            <Sparkles className="w-6 h-6 text-[var(--color-gold)]/70 mb-2" />
             <span className="text-xs text-stone-500 font-medium">{scene.title}</span>
           </div>
         )}
@@ -512,7 +512,7 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
           )}
           {showCenterSnap && (
             <div
-              className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#B88B58]/80 z-40"
+              className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[var(--color-gold)]/80 z-40"
               aria-hidden="true"
             />
           )}
@@ -607,8 +607,8 @@ export const PhoneFrame: React.FC<PhoneFrameProps> = ({
               draggableText
                 ? `pointer-events-auto cursor-grab active:cursor-grabbing rounded-xl py-2 border ${
                     isDragging
-                      ? 'border-[#B88B58] bg-white/45 backdrop-blur-[2px] shadow-md'
-                      : 'border-dashed border-[#B88B58]/55 hover:border-[#B88B58] hover:bg-white/25'
+                      ? 'border-[var(--color-gold)] bg-white/45 backdrop-blur-[2px] shadow-md'
+                      : 'border-dashed border-[var(--color-gold)]/55 hover:border-[var(--color-gold)] hover:bg-white/25'
                   }`
                 : ''
             }`}
