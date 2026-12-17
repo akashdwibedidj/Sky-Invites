@@ -123,7 +123,17 @@ def sanitize_animation_plan(parsed: dict[str, Any] | None, user_note: str | None
     3. Plain words for intensity and speed.
     4. If shouldMove is empty and camera is Static, sets videoStatus='done' and videoProgress=100.
     """
-    parsed = parsed or {}
+    if not isinstance(parsed, dict):
+        raise ValueError("Vision model returned a non-object animation plan")
+    required_fields = ("objectsDetected", "keepStationary", "shouldMove", "cameraMovement", "grokPrompt")
+    missing_fields = [field for field in required_fields if field not in parsed]
+    if missing_fields:
+        raise ValueError(f"Vision model animation plan is missing fields: {', '.join(missing_fields)}")
+    for field in ("objectsDetected", "keepStationary", "shouldMove"):
+        if not isinstance(parsed[field], list):
+            raise ValueError(f"Vision model animation plan field {field} must be an array")
+    if not isinstance(parsed["cameraMovement"], str) or not isinstance(parsed["grokPrompt"], str):
+        raise ValueError("Vision model animation plan cameraMovement and grokPrompt must be strings")
     user_note = user_note or ""
     raw_objects = parsed.get("objectsDetected") or []
     objects_detected = [str(o).strip() for o in raw_objects if str(o).strip()]
@@ -223,8 +233,8 @@ def analyze_image(state: dict) -> dict:
         text = "\n".join(lines[1:-1]).strip()
     try:
         parsed = json.loads(text)
-    except Exception:
-        parsed = {}
+    except Exception as exc:
+        raise ValueError("Vision model returned invalid JSON for the animation plan") from exc
 
     plan = sanitize_animation_plan(parsed, animation_note)
 
@@ -301,8 +311,8 @@ def analyze_one_scene(invitation_id: str, scene_index: int, animation_note: str 
         text = "\n".join(lines[1:-1]).strip()
     try:
         parsed = json.loads(text)
-    except Exception:
-        parsed = {}
+    except Exception as exc:
+        raise ValueError("Vision model returned invalid JSON for the animation plan") from exc
 
     rich_plan = sanitize_animation_plan(parsed, note)
 

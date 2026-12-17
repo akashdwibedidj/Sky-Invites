@@ -1,6 +1,6 @@
 /**
  * Sky Invites Site API Service
- * USE_MOCK = true only for waitlist, contact, and business enquiry.
+ * Lead capture submissions use the live API.
  * Auth and invitation listing are real (Plan 4).
  */
 
@@ -18,8 +18,6 @@ import type {
   LoginRequest,
   SignupRequest,
   User,
-  WaitlistRequest,
-  WaitlistResponse,
 } from '../types';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -162,13 +160,6 @@ export async function listMyInvitations(): Promise<ListInvitationsResponse> {
 }
 
 // ── Lead capture — REAL ───────────────────────────────────────────────────────
-
-export async function joinWaitlist(payload: WaitlistRequest): Promise<WaitlistResponse> {
-  return request<WaitlistResponse>('/api/waitlist', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
 
 export async function sendContactMessage(payload: ContactRequest): Promise<ContactResponse> {
   return request<ContactResponse>('/api/contact', {

@@ -624,7 +624,7 @@ def _generate_and_layout_single_scene(
 
         text_layer = None
         image_scan = None
-        scan_mode = getattr(app_config, "SCAN_LAYOUT_MODE", "classic")
+        scan_mode = getattr(app_config, "SCAN_LAYOUT_MODE", "ai")
         if scan_mode == "ai":
             text_layer, image_scan = scan_and_build_text_layer(
                 {**scene, "image_path": img_rel},

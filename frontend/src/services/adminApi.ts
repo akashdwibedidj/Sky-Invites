@@ -42,9 +42,17 @@ export interface AdminUserItem {
   email: string;
   accountType: string;
   isAdmin: boolean;
+  isActive: boolean;
   imageCredits: number;
   videoCredits: number;
   createdAt: string | null;
+}
+
+export interface AdminCreateUserInput {
+  name: string;
+  email: string;
+  password: string;
+  account_type: 'individual' | 'business';
 }
 
 export interface AdminOrderItem {
@@ -138,6 +146,15 @@ export const adminApi = {
     adminFetch<{ total: number; items: AdminUserItem[] }>(
       `/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`
     ),
+  createUser: (body: AdminCreateUserInput) =>
+    adminFetch<Pick<AdminUserItem, 'id' | 'name' | 'email' | 'accountType' | 'isAdmin' | 'isActive'>>(
+      '/users', { method: 'POST', body: JSON.stringify(body) }
+    ),
+  setUserActive: (userId: string, isActive: boolean) =>
+    adminFetch<{ userId: string; isActive: boolean }>(`/users/${encodeURIComponent(userId)}/active`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    }),
   adjustCredits: (userId: string, creditType: 'image' | 'video', amount: number, reason: string) =>
     adminFetch<{ userId: string; creditType: 'image' | 'video'; credits: number }>(
       `/users/${encodeURIComponent(userId)}/credits`,

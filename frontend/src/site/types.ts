@@ -119,20 +119,6 @@ export interface User {
 
 /* ---------------- API Request & Response Types ---------------- */
 
-export interface WaitlistRequest {
-  name: string;
-  email: string;
-  whatsapp?: string;
-  eventType: InvitationCategory;
-  website?: string;
-}
-
-export interface WaitlistResponse {
-  success: boolean;
-  message: string;
-  position?: number;
-}
-
 export interface LoginRequest {
   email: string;
   password: string;

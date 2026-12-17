@@ -89,6 +89,10 @@ SCENES_SCHEMA = _obj(scenes={"type": "array", "items": _obj(
     scene_index={"type": "integer"}, scene_role=_STR, scene_purpose=_STR,
     visual_direction=_STR, text_blocks={"type": "array", "items": TEXT_BLOCK_SCHEMA},
 )})
+CLASSIC_SCENES_SCHEMA = _obj(scenes={"type": "array", "items": _obj(
+    scene_index={"type": "integer"}, scene_role=_STR, scene_purpose=_STR,
+    visual_direction=_STR, text_data=TEXT_DATA_SCHEMA,
+)})
 BIBLE_SCHEMA = _obj(
     visual_identity=_STR, art_medium=_STR, rendering_style=_STR,
     colour_palette={"type": "array", "items": _obj(name=_STR, hex=_STR)},
@@ -158,7 +162,7 @@ def _llm_json(prompt: str, name: str, schema: dict) -> dict:
         return json.loads(resp.output_text)
     try:
         return _retry(call)
-    except Exception as exc:
+    except BadRequestError as exc:
         logger.warning("Structured output failed for %s (%s); falling back to plain JSON", name, exc)
         raw = _llm(prompt + "\n\nReturn ONLY valid JSON matching this JSON schema:\n" + json.dumps(schema))
         return _parse_json(raw)
@@ -880,11 +884,11 @@ def _split_scenes_classic(state: dict) -> dict:
     )
 
     try:
-        raw_scenes = _llm_json(prompt, "scene_plan", SCENES_SCHEMA).get("scenes", [])
+        raw_scenes = _llm_json(prompt, "classic_scene_plan", CLASSIC_SCENES_SCHEMA).get("scenes", [])
     except Exception as exc:
         print(f"PLANNER_CLASSIC_EXCEPTION: {type(exc).__name__}: {exc}", flush=True)
-        logger.warning("split_scenes failed (%s); using default skeleton", exc)
-        raw_scenes = []
+        logger.exception("Classic scene planning failed; aborting stage 1 instead of generating an empty invitation")
+        raise RuntimeError(f"Classic scene planning failed: {type(exc).__name__}") from exc
 
     scenes = _validate_and_sanitize_scenes(raw_scenes, num_scenes, inv)
 

@@ -5,7 +5,6 @@ import { PRICING_TIERS } from '../mock/data';
 import type { PricingTier } from '../types';
 
 interface PricingCardsProps {
-  onNotifyClick: () => void;
   onBuyClick?: (tier: PricingTier) => void;
   buyingPackId?: string | null;
   tiers?: PricingTier[];

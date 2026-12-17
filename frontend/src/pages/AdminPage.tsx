@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   adminApi,
   AdminAuditLogItem,
+  AdminCreateUserInput,
   AdminInvitationItem,
   AdminLeadsResponse,
   AdminOrderItem,
@@ -25,11 +26,18 @@ export const AdminPage: React.FC = () => {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [users, setUsers] = useState<AdminUserItem[]>([]);
   const [userQuery, setUserQuery] = useState('');
+  const [showCreateAccount, setShowCreateAccount] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [newAccount, setNewAccount] = useState<AdminCreateUserInput>({
+    name: '', email: '', password: '', account_type: 'individual',
+  });
   const [orders, setOrders] = useState<AdminOrderItem[]>([]);
   const [invitations, setInvitations] = useState<AdminInvitationItem[]>([]);
   const [leads, setLeads] = useState<AdminLeadsResponse | null>(null);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogItem[]>([]);
   const [contentRefreshToken, setContentRefreshToken] = useState(0);
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadType, setLeadType] = useState<'all' | 'business' | 'contact' | 'waitlist'>('all');
 
   const [adjustingUser, setAdjustingUser] = useState<AdminUserItem | null>(null);
   const [creditType, setCreditType] = useState<'image' | 'video'>('image');
@@ -53,7 +61,7 @@ export const AdminPage: React.FC = () => {
         const res = await adminApi.listInvitations();
         setInvitations(res.items);
       } else if (activeTab === 'leads') {
-        setLeads(await adminApi.listLeads());
+        setLeads(await adminApi.listLeads(100));
       } else if (activeTab === 'audit') {
         const res = await adminApi.listAuditLogs();
         setAuditLogs(res.items);
@@ -129,6 +137,82 @@ export const AdminPage: React.FC = () => {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update admin role');
     }
+  };
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setCreatingAccount(true);
+    try {
+      const createdEmail = newAccount.email.trim();
+      await adminApi.createUser(newAccount);
+      setNewAccount({ name: '', email: '', password: '', account_type: 'individual' });
+      setShowCreateAccount(false);
+      setUserQuery(createdEmail);
+      await loadTab('users', createdEmail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create account');
+    } finally {
+      setCreatingAccount(false);
+    }
+  };
+
+  const handleSetUserActive = async (user: AdminUserItem, isActive: boolean) => {
+    if (user.isActive && !window.confirm(
+      `Remove access for ${user.email}? They will no longer be able to sign in. Their invitations, credits, and payment history will be retained.`,
+    )) return;
+
+    setError(null);
+    try {
+      const result = await adminApi.setUserActive(user.id, isActive);
+      setUsers((previous) => previous.map((item) =>
+        item.id === user.id ? { ...item, isActive: result.isActive } : item,
+      ));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update account access');
+    }
+  };
+
+  const normalizedLeadSearch = leadSearch.trim().toLocaleLowerCase();
+  const matchesLeadSearch = (...values: (string | null | undefined)[]) =>
+    !normalizedLeadSearch || values.some((value) => value?.toLocaleLowerCase().includes(normalizedLeadSearch));
+  const filteredEnquiries = (leads?.enquiries ?? []).filter(
+    (item) => (leadType === 'all' || leadType === 'business') &&
+      matchesLeadSearch(item.name, item.email, item.company, item.message),
+  );
+  const filteredContacts = (leads?.contacts ?? []).filter(
+    (item) => (leadType === 'all' || leadType === 'contact') &&
+      matchesLeadSearch(item.name, item.email, item.subject, item.message),
+  );
+  const filteredWaitlist = (leads?.waitlist ?? []).filter(
+    (item) => (leadType === 'all' || leadType === 'waitlist') && matchesLeadSearch(item.email),
+  );
+
+  const downloadFilteredLeads = () => {
+    const rows: string[][] = [
+      ['Type', 'Name', 'Email', 'Company', 'Subject', 'Message', 'Created at'],
+      ...filteredEnquiries.map((item) => [
+        'Business enquiry', item.name, item.email, item.company ?? '', '', item.message, item.createdAt ?? '',
+      ]),
+      ...filteredContacts.map((item) => [
+        'Contact', item.name, item.email, '', item.subject ?? '', item.message, item.createdAt ?? '',
+      ]),
+      ...filteredWaitlist.map((item) => [
+        'Waitlist', '', item.email, '', '', '', item.createdAt ?? '',
+      ]),
+    ];
+    const csv = rows.map((row) => row.map((value) => {
+      const safeValue = /^[\t\r\n ]*[=+\-@]/.test(value) ? `'${value}` : value;
+      return `"${safeValue.replace(/"/g, '""')}"`;
+    }).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `sky-invites-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
   const tabs: { id: Tab; label: string }[] = [
@@ -242,23 +326,86 @@ export const AdminPage: React.FC = () => {
 
         {tab === 'users' && (
           <div className="space-y-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                loadTab('users', userQuery);
-              }}
-              className="flex gap-2"
-            >
-              <input
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                placeholder="Search by email, name, or ID..."
-                className="flex-1 px-3 py-2 rounded bg-slate-900 border border-slate-800 text-sm"
-              />
-              <button type="submit" className="px-4 py-2 rounded bg-indigo-600 text-sm font-medium">
-                Search
+            <div className="flex flex-wrap gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  loadTab('users', userQuery);
+                }}
+                className="flex min-w-[min(100%,20rem)] flex-1 gap-2"
+              >
+                <input
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  placeholder="Search by email, name, or ID..."
+                  className="flex-1 px-3 py-2 rounded bg-slate-900 border border-slate-800 text-sm"
+                />
+                <button type="submit" className="px-4 py-2 rounded bg-indigo-600 text-sm font-medium">
+                  Search
+                </button>
+              </form>
+              <button
+                type="button"
+                onClick={() => setShowCreateAccount((open) => !open)}
+                className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium hover:bg-emerald-600"
+              >
+                {showCreateAccount ? 'Cancel' : 'Add account'}
               </button>
-            </form>
+            </div>
+
+            {showCreateAccount && (
+              <form onSubmit={handleCreateAccount} className="grid gap-3 rounded border border-slate-800 bg-slate-900 p-4 sm:grid-cols-2">
+                <input
+                  required
+                  maxLength={255}
+                  value={newAccount.name}
+                  onChange={(e) => setNewAccount((account) => ({ ...account, name: e.target.value }))}
+                  placeholder="Customer name"
+                  aria-label="Customer name"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <input
+                  required
+                  type="email"
+                  maxLength={255}
+                  value={newAccount.email}
+                  onChange={(e) => setNewAccount((account) => ({ ...account, email: e.target.value }))}
+                  placeholder="Email address"
+                  aria-label="Email address"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <input
+                  required
+                  type="password"
+                  minLength={8}
+                  maxLength={128}
+                  value={newAccount.password}
+                  onChange={(e) => setNewAccount((account) => ({ ...account, password: e.target.value }))}
+                  placeholder="Temporary password (8–128 characters)"
+                  aria-label="Temporary password"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                />
+                <select
+                  value={newAccount.account_type}
+                  onChange={(e) => setNewAccount((account) => ({ ...account, account_type: e.target.value as AdminCreateUserInput['account_type'] }))}
+                  aria-label="Account type"
+                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                >
+                  <option value="individual">Individual account</option>
+                  <option value="business">Business account</option>
+                </select>
+                <p className="text-xs text-slate-400 sm:col-span-2">
+                  The new account receives the standard free image credits. Share the temporary password with the customer directly.
+                </p>
+                <button
+                  type="submit"
+                  disabled={creatingAccount}
+                  className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium hover:bg-emerald-600 disabled:opacity-50 sm:col-span-2"
+                >
+                  {creatingAccount ? 'Creating…' : 'Create account'}
+                </button>
+              </form>
+            )}
 
             {adjustingUser && (
               <form
@@ -322,10 +469,11 @@ export const AdminPage: React.FC = () => {
                       <td className="p-3">{u.name}</td>
                       <td className="p-3 font-mono">{u.imageCredits}</td>
                       <td className="p-3 font-mono">{u.videoCredits}</td>
-                      <td className="p-3">{u.isAdmin ? 'Admin' : 'User'}</td>
+                      <td className="p-3">{u.isActive ? (u.isAdmin ? 'Admin' : 'User') : 'Inactive account'}</td>
                       <td className="p-3 flex gap-2">
                         <button
                           onClick={() => handleImpersonate(u)}
+                          disabled={!u.isActive}
                           className="px-2 py-1 rounded bg-indigo-700 hover:bg-indigo-600 text-xs"
                         >
                           Open as User
@@ -341,6 +489,12 @@ export const AdminPage: React.FC = () => {
                           className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs"
                         >
                           {u.isAdmin ? 'Revoke Admin' : 'Make Admin'}
+                        </button>
+                        <button
+                          onClick={() => handleSetUserActive(u, !u.isActive)}
+                          className={`px-2 py-1 rounded text-xs ${u.isActive ? 'bg-red-900/70 hover:bg-red-800' : 'bg-emerald-800 hover:bg-emerald-700'}`}
+                        >
+                          {u.isActive ? 'Remove account' : 'Restore account'}
                         </button>
                       </td>
                     </tr>
@@ -409,10 +563,39 @@ export const AdminPage: React.FC = () => {
 
         {tab === 'leads' && leads && (
           <div className="space-y-6">
+            <div className="flex flex-col gap-3 rounded border border-slate-800 bg-slate-900 p-4 sm:flex-row">
+              <input
+                type="search"
+                value={leadSearch}
+                onChange={(e) => setLeadSearch(e.target.value)}
+                placeholder="Search name, email, company, subject, or message"
+                aria-label="Search leads"
+                className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+              />
+              <select
+                value={leadType}
+                onChange={(e) => setLeadType(e.target.value as typeof leadType)}
+                aria-label="Filter leads by type"
+                className="rounded border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="all">All lead types</option>
+                <option value="business">Business enquiries</option>
+                <option value="contact">Contact messages</option>
+                <option value="waitlist">Waitlist</option>
+              </select>
+              <button
+                type="button"
+                onClick={downloadFilteredLeads}
+                disabled={filteredEnquiries.length + filteredContacts.length + filteredWaitlist.length === 0}
+                className="rounded bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Download CSV
+              </button>
+            </div>
             <div>
-              <h2 className="text-lg font-medium mb-2">Business Enquiries ({leads.enquiries.length})</h2>
+              <h2 className="text-lg font-medium mb-2">Business Enquiries ({filteredEnquiries.length})</h2>
               <div className="space-y-2">
-                {leads.enquiries.map((e) => (
+                {filteredEnquiries.map((e) => (
                   <div key={e.id} className="p-3 rounded bg-slate-900 border border-slate-800 text-sm">
                     <div className="font-medium">{e.name} ({e.email}) {e.company ? `— ${e.company}` : ''}</div>
                     <div className="text-slate-300 mt-1">{e.message}</div>
@@ -421,9 +604,9 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <h2 className="text-lg font-medium mb-2">Contact Messages ({leads.contacts.length})</h2>
+              <h2 className="text-lg font-medium mb-2">Contact Messages ({filteredContacts.length})</h2>
               <div className="space-y-2">
-                {leads.contacts.map((c) => (
+                {filteredContacts.map((c) => (
                   <div key={c.id} className="p-3 rounded bg-slate-900 border border-slate-800 text-sm">
                     <div className="font-medium">{c.name} ({c.email}) {c.subject ? `— ${c.subject}` : ''}</div>
                     <div className="text-slate-300 mt-1">{c.message}</div>
@@ -432,15 +615,20 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <h2 className="text-lg font-medium mb-2">Waitlist ({leads.waitlist.length})</h2>
+              <h2 className="text-lg font-medium mb-2">Waitlist ({filteredWaitlist.length})</h2>
               <div className="flex flex-wrap gap-2">
-                {leads.waitlist.map((w) => (
+                {filteredWaitlist.map((w) => (
                   <span key={w.id} className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-xs">
                     {w.email}
                   </span>
                 ))}
               </div>
             </div>
+            {filteredEnquiries.length + filteredContacts.length + filteredWaitlist.length === 0 && (
+              <p className="rounded border border-slate-800 bg-slate-900 p-4 text-sm text-slate-400">
+                No leads match these filters.
+              </p>
+            )}
           </div>
         )}
 

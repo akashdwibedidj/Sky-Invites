@@ -42,6 +42,7 @@ class User(Base):
     name = Column(String(255), nullable=False)
     account_type = Column(String(20), nullable=False, server_default="individual")
     is_admin = Column(Boolean, nullable=False, server_default="false")
+    is_active = Column(Boolean, nullable=False, server_default="true")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -234,6 +235,8 @@ def create_tables() -> None:
     Base.metadata.create_all(bind=eng)
     # Idempotent migrations
     with eng.begin() as conn:
+        # Admin account management: preserve existing users as active by default.
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"))
         # Plan 2: generation counters + analyzed flag
         conn.execute(text("ALTER TABLE scenes ADD COLUMN IF NOT EXISTS image_generations INTEGER NOT NULL DEFAULT 0"))
         conn.execute(text("ALTER TABLE scenes ADD COLUMN IF NOT EXISTS video_generations INTEGER NOT NULL DEFAULT 0"))

@@ -78,29 +78,9 @@ export const COPY = {
       subline:
         'Warm details, easy editing, and clear sharing built for hosts and families—no design skills needed.',
     },
-    waitlist: {
-      eyebrow: 'Video invitations',
-      heading: 'Be the first to send a video invitation.',
-      subline:
-        'Leave your details below and we will notify you first when video invitations open, with a special launch offer for early members.',
-      nameLabel: 'Your name',
-      namePlaceholder: 'Ananya Sharma',
-      emailLabel: 'Email address',
-      emailPlaceholder: 'ananya@example.com',
-      whatsappLabel: 'WhatsApp number',
-      optionalHint: '(optional)',
-      whatsappPlaceholder: '+91 98765 43210',
-      eventLabel: 'What are you celebrating?',
-      submitLabel: 'Join the waitlist',
-      submittingLabel: 'Saving your spot…',
-      errorEmptyName: 'Please tell us your name.',
-      errorInvalidEmail: 'That email address looks incomplete. Please check and try again.',
-      errorFallback: "We couldn't save your spot right now. Please try again in a moment.",
-      successMessage: "You're on the list. We'll write as soon as video invitations open.",
-    },
     pricingPreview: {
       heading: 'Simple plans for every celebration',
-      subline: 'Try image invitations free today. Paid video invitations launch soon.',
+      subline: 'Try image invitations free, with paid image and video packs available.',
     },
     faq: {
       heading: 'Questions & answers',
@@ -108,9 +88,9 @@ export const COPY = {
     finalCta: {
       heading: 'Make a first impression your guests remember',
       subline:
-        'Create a free image invitation in minutes today, or save your spot for invite videos.',
+        'Create a free image invitation in minutes, or get in touch with any questions.',
       ctaPrimary: 'Create free invite',
-      ctaSecondary: 'Join the waitlist',
+      ctaSecondary: 'Get in touch',
     },
   },
 
@@ -121,7 +101,7 @@ export const COPY = {
       '2 · Names & occasion',
       '3 · Date, place & note for guests',
     ],
-    note: 'Preview of how your invitation unfolds. Image invitations can be edited and downloaded today; full invite videos are coming soon.',
+    note: 'Preview of how your invitation unfolds. Create an image invitation for free or explore paid video invitation packs.',
     pause: 'Pause',
     play: 'Play',
     restart: 'Restart',
@@ -145,8 +125,8 @@ export const COPY = {
           body: 'Every invitation opens cleanly on WhatsApp and phone screens so guests can read every detail clearly.',
         },
         {
-          title: 'Special launch offer',
-          body: 'People who join our waitlist receive early notice and a launch discount when video invitations arrive.',
+          title: 'Paid invitation packs',
+          body: 'Choose an image or video credit pack from the pricing page. Credits never expire.',
         },
       ],
       billingHeading: 'Good to know',
@@ -426,7 +406,7 @@ export const COPY = {
       'General question',
       'My invitation',
       'Business enquiries',
-      'Video invitations waitlist',
+      'Video invitations',
     ],
     subjectLabel: 'Subject',
     subjectPlaceholder: 'Question about a wedding invitation',
@@ -755,13 +735,13 @@ export const COPY = {
       id: 'faq-free',
       question: 'Is it free to try right now?',
       answer:
-        'Yes. Making and downloading image invitations is completely free today, with no card required. Paid plans will apply when video invitations launch.',
+        'Yes. Making and downloading image invitations is free, with no card required. Paid image and video credit packs are available on the pricing page.',
     },
     {
-      id: 'faq-launch',
-      question: 'When will video invitations be ready?',
+      id: 'faq-plans',
+      question: 'Where can I find paid invitation plans?',
       answer:
-        'Video invitations are opening very soon. Join the waitlist above and we will message you first with an early-member launch discount.',
+        'Image and video credit packs are listed on the pricing page. Sign in to purchase a pack and use its credits in your invitations.',
     },
   ] satisfies FaqItem[],
 } as const;

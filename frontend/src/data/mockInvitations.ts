@@ -758,7 +758,7 @@ export function createEmptyInvitationDraft(type: InvitationType): Invitation {
     design: {
       sceneCount: 1,
       transition: 'Fade',
-      fallingEffects: ['Flower petals'],
+      fallingEffects: ['None'],
       fallingEffectIntensity: 50,
       theme: 'Royal',
       palette: COLOR_PALETTES[0],

@@ -4,7 +4,6 @@ import { motion } from 'motion/react';
 import {
   ArrowRight,
   Briefcase,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -12,12 +11,10 @@ import {
 } from 'lucide-react';
 import {
   CATEGORIES,
-  CATEGORY_LIST,
   FAQ_ITEMS,
   FEATURES,
   HOW_IT_WORKS_STEPS,
   PRICING_TIERS,
-  WAITLIST_INITIAL_COUNT,
 } from '../mock/data';
 import { COPY } from '../content/copy';
 import { SAMPLE_EXAMPLES, type SampleExample, type SiteTestimonial } from '../content/examples';
@@ -72,18 +69,8 @@ export function HomePage() {
   const [testimonials, setTestimonials] = useState<SiteTestimonial[]>([]);
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
 
-  // Waitlist form state
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [whatsapp, setWhatsapp] = useState('');
-  const [eventType, setEventType] = useState<InvitationCategory>('Wedding');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [waitlistSuccess, setWaitlistSuccess] = useState<string | null>(null);
-  const [website, setWebsite] = useState('');
 
   const galleryScrollRef = useRef<HTMLDivElement>(null);
-  const waitlistRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     api.getSiteContent().then((content) => {
@@ -114,9 +101,6 @@ export function HomePage() {
     return galleryExamples.filter((item) => item.category === selectedCategory);
   }, [galleryExamples, selectedCategory]);
 
-  const scrollToWaitlist = () => {
-    waitlistRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
 
   const scrollGallery = (direction: 'left' | 'right') => {
     if (!galleryScrollRef.current) return;
@@ -124,40 +108,6 @@ export function HomePage() {
     galleryScrollRef.current.scrollBy({ left: offset, behavior: 'smooth' });
   };
 
-  const handleWaitlistSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError(null);
-    setWaitlistSuccess(null);
-
-    if (!name.trim()) {
-      setFormError(COPY.home.waitlist.errorEmptyName);
-      return;
-    }
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailPattern.test(email.trim())) {
-      setFormError(COPY.home.waitlist.errorInvalidEmail);
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const response = await api.joinWaitlist({
-        name: name.trim(),
-        email: email.trim(),
-        whatsapp: whatsapp.trim() || undefined,
-        eventType,
-        website,
-      });
-      setWaitlistSuccess(response.message);
-      setName('');
-      setEmail('');
-      setWhatsapp('');
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : COPY.home.waitlist.errorFallback);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   return (
     <div className="home-page relative overflow-x-hidden">
@@ -472,130 +422,6 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 7. WAITLIST SECTION */}
-      <section
-        id="waitlist"
-        ref={waitlistRef}
-        className="bg-ivory/74 py-16 backdrop-blur-md sm:py-24"
-      >
-        <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-xl border border-hairline bg-ivory-card/95 p-7 shadow-[var(--shadow-editorial)] sm:p-12">
-            <div className="mx-auto max-w-xl text-center">
-              <p className="text-xs font-medium text-gold-dark">{COPY.home.waitlist.eyebrow}</p>
-              <h2 className="mt-2 font-site-serif text-3xl font-semibold text-peacock sm:text-4xl text-balance">
-                {COPY.home.waitlist.heading}
-              </h2>
-              <p className="mt-3 text-sm text-ink-muted sm:text-base">
-                {COPY.home.waitlist.subline}
-              </p>
-            </div>
-
-            <form onSubmit={handleWaitlistSubmit} noValidate className="mx-auto mt-8 max-w-xl space-y-4">
-              <input
-                type="text"
-                name="website"
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                aria-hidden="true"
-                tabIndex={-1}
-                autoComplete="off"
-                className="hidden"
-              />
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="waitlist-name" className="block text-xs font-medium text-peacock">
-                    {COPY.home.waitlist.nameLabel} <span className="text-gold-dark">*</span>
-                  </label>
-                  <input
-                    id="waitlist-name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={COPY.home.waitlist.namePlaceholder}
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-ivory px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 focus:border-peacock focus:outline-none focus:ring-2 focus:ring-peacock/15"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="waitlist-email" className="block text-xs font-medium text-peacock">
-                    {COPY.home.waitlist.emailLabel} <span className="text-gold-dark">*</span>
-                  </label>
-                  <input
-                    id="waitlist-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={COPY.home.waitlist.emailPlaceholder}
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-ivory px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 focus:border-peacock focus:outline-none focus:ring-2 focus:ring-peacock/15"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="waitlist-whatsapp" className="block text-xs font-medium text-peacock">
-                    {COPY.home.waitlist.whatsappLabel}{' '}
-                    <span className="text-ink-muted">{COPY.home.waitlist.optionalHint}</span>
-                  </label>
-                  <input
-                    id="waitlist-whatsapp"
-                    type="tel"
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value)}
-                    placeholder={COPY.home.waitlist.whatsappPlaceholder}
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-ivory px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/60 focus:border-peacock focus:outline-none focus:ring-2 focus:ring-peacock/15"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="waitlist-event" className="block text-xs font-medium text-peacock">
-                    {COPY.home.waitlist.eventLabel}
-                  </label>
-                  <select
-                    id="waitlist-event"
-                    value={eventType}
-                    onChange={(e) => setEventType(e.target.value as InvitationCategory)}
-                    className="mt-1.5 w-full rounded-lg border border-hairline bg-ivory px-3.5 py-2.5 text-sm text-ink focus:border-peacock focus:outline-none focus:ring-2 focus:ring-peacock/15"
-                  >
-                    {CATEGORY_LIST.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {formError && (
-                <p role="alert" className="text-sm font-medium text-[#9B1C1C]">
-                  {formError}
-                </p>
-              )}
-
-              {waitlistSuccess && (
-                <div
-                  role="status"
-                  className="flex items-start gap-2.5 rounded-lg border border-gold/50 bg-ivory-soft p-3.5 text-sm text-peacock"
-                >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-gold-dark" />
-                  <span>{waitlistSuccess}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="btn-glass-peacock w-full px-6 py-3.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-              >
-                {isSubmitting ? COPY.home.waitlist.submittingLabel : COPY.home.waitlist.submitLabel}
-              </button>
-            </form>
-          </div>
-        </div>
-      </section>
-
       {/* 9. PRICING PREVIEW (Individuals: Free Invite) */}
       <section id="pricing" className="border-t border-white/50 bg-ivory/82 py-20 backdrop-blur-md sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -609,7 +435,7 @@ export function HomePage() {
           </div>
 
           <div className="mt-12">
-            <PricingCards tiers={PRICING_TIERS} onNotifyClick={scrollToWaitlist} />
+            <PricingCards tiers={PRICING_TIERS} />
           </div>
 
           <div className="mt-12">
@@ -684,13 +510,12 @@ export function HomePage() {
                 {COPY.home.finalCta.ctaPrimary}
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <button
-                type="button"
-                onClick={scrollToWaitlist}
+              <Link
+                to="/contact"
                 className="inline-flex w-full items-center justify-center rounded-full border border-ivory/40 px-7 py-3.5 text-sm font-medium text-ivory transition-colors hover:bg-ivory/10 sm:w-auto whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
                 {COPY.home.finalCta.ctaSecondary}
-              </button>
+              </Link>
             </div>
           </div>
         </div>

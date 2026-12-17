@@ -18,8 +18,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from PIL import Image, UnidentifiedImageError
 
-from auth import JWT_ALGORITHM, JWT_SECRET, create_access_token
+from auth import JWT_ALGORITHM, JWT_SECRET, create_access_token, hash_password
 from auth_routes import _user_out
+from config import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from credits import grant_free_tier_credits
 from db import (
     AdminAuditLog,
     BusinessEnquiry,
@@ -87,6 +89,17 @@ class CreditAdjustRequest(BaseModel):
 
 class ToggleAdminRequest(BaseModel):
     is_admin: bool
+
+
+class AdminCreateUserRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+    account_type: Literal["individual", "business"] = "individual"
+
+
+class UserActiveRequest(BaseModel):
+    is_active: bool
 
 
 def _log_audit(
@@ -393,6 +406,7 @@ def list_users(
                     "email": u.email,
                     "accountType": u.account_type,
                     "isAdmin": bool(u.is_admin),
+                    "isActive": bool(u.is_active),
                     "imageCredits": balances.get(u.id, {}).get("image", 0),
                     "videoCredits": balances.get(u.id, {}).get("video", 0),
                     "createdAt": u.created_at.isoformat() if u.created_at else None,
@@ -400,6 +414,71 @@ def list_users(
                 for u in users
             ],
         }
+
+
+@admin_router.post("/users")
+def create_user(body: AdminCreateUserRequest, admin_email: str = Depends(require_dedicated_admin)):
+    email = body.email.strip().lower()
+    name = body.name.strip()
+    if not name or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(status_code=422, detail="Enter a valid name and email address.")
+
+    with get_session() as session:
+        existing = session.query(User).filter(func.lower(User.email) == email).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+        user = User(
+            id=str(uuid4()),
+            email=email,
+            name=name,
+            password_hash=hash_password(body.password),
+            account_type=body.account_type,
+            is_active=True,
+        )
+        session.add(user)
+        session.flush()
+        grant_free_tier_credits(user.id, session=session)
+        _log_audit(
+            session,
+            admin_id=None,
+            action="create_user",
+            target_type="user",
+            target_id=user.id,
+            details={"admin_email": admin_email, "email": email, "account_type": body.account_type},
+        )
+        return {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "accountType": user.account_type,
+            "isAdmin": bool(user.is_admin),
+            "isActive": bool(user.is_active),
+        }
+
+
+@admin_router.patch("/users/{user_id}/active")
+def set_user_active(
+    user_id: str,
+    body: UserActiveRequest,
+    admin_email: str = Depends(require_dedicated_admin),
+):
+    with get_session() as session:
+        target = session.query(User).filter(User.id == user_id).first()
+        if not target:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        target.is_active = body.is_active
+        _log_audit(
+            session,
+            admin_id=None,
+            action="activate_user" if body.is_active else "deactivate_user",
+            target_type="user",
+            target_id=user_id,
+            details={"admin_email": admin_email, "is_active": body.is_active, "email": target.email},
+        )
+        session.commit()
+        return {"userId": user_id, "isActive": bool(target.is_active)}
 
 
 @admin_router.post("/users/{user_id}/credits")
@@ -454,6 +533,8 @@ def impersonate_user(
         target = session.query(User).filter(User.id == user_id).first()
         if not target:
             raise HTTPException(status_code=404, detail="User not found.")
+        if not target.is_active:
+            raise HTTPException(status_code=409, detail="This account is inactive.")
 
         _log_audit(
             session,
@@ -587,9 +668,9 @@ def list_leads(limit: int = Query(25, ge=1, le=100)):
             "enquiries": [
                 {
                     "id": e.id,
-                    "name": e.name,
+                    "name": e.contact_name,
                     "email": e.email,
-                    "company": e.company,
+                    "company": e.business_name,
                     "message": e.message,
                     "createdAt": e.created_at.isoformat() if e.created_at else None,
                 }

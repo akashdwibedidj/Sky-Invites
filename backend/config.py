@@ -12,18 +12,18 @@ TEXT_LLM_MODEL = "gpt-6-luna"
 # Used for layout_text and analyze_image (vision)
 VISION_LLM_MODEL = "gpt-6-luna"
 
-# Used for AI scene planner (when SCENE_PLANNER_MODE == "ai")
-_raw_scene_planner_mode = os.environ.get("SCENE_PLANNER_MODE", "classic").strip().lower()
-SCENE_PLANNER_MODE = _raw_scene_planner_mode if _raw_scene_planner_mode in ("ai", "classic") else "classic"
+# AI scene planning is the default; set SCENE_PLANNER_MODE=classic to opt out.
+_raw_scene_planner_mode = os.environ.get("SCENE_PLANNER_MODE", "ai").strip().lower()
+SCENE_PLANNER_MODE = _raw_scene_planner_mode if _raw_scene_planner_mode in ("ai", "classic") else "ai"
 PLANNER_LLM_MODEL = "gpt-6.1-terra"
 PLANNER_REASONING_EFFORT = os.environ.get("PLANNER_REASONING_EFFORT", "medium").strip().lower() or "medium"
 
-# Strict test mode: fail visibly instead of silently falling back to classic
-STRICT_TEST_MODE = os.environ.get("STRICT_TEST_MODE", "").strip() == "1"
+# Strict test mode remains off by default; set STRICT_TEST_MODE=1 to enable it.
+STRICT_TEST_MODE = os.environ.get("STRICT_TEST_MODE", "0").strip() == "1"
 
-# Used for AI image scan + text layout (when SCAN_LAYOUT_MODE == "ai")
-_raw_scan_layout_mode = os.environ.get("SCAN_LAYOUT_MODE", "classic").strip().lower()
-SCAN_LAYOUT_MODE = _raw_scan_layout_mode if _raw_scan_layout_mode in ("ai", "classic") else "classic"
+# AI image scan + text layout is the default; set SCAN_LAYOUT_MODE=classic to opt out.
+_raw_scan_layout_mode = os.environ.get("SCAN_LAYOUT_MODE", "ai").strip().lower()
+SCAN_LAYOUT_MODE = _raw_scan_layout_mode if _raw_scan_layout_mode in ("ai", "classic") else "ai"
 SCAN_LLM_MODEL = os.environ.get("SCAN_LLM_MODEL", "").strip() or VISION_LLM_MODEL
 SCAN_REASONING_EFFORT = os.environ.get("SCAN_REASONING_EFFORT", "low").strip().lower() or "low"
 LAYOUT_REVIEW_MODE = os.environ.get("LAYOUT_REVIEW_MODE", "").strip().lower() in ("1", "true", "yes")
@@ -35,9 +35,9 @@ IMAGE_FINAL_SIZE = (1080, 1920)     # Resized to this after decode
 IMAGE_QUALITY = "medium"            # "low" | "medium" | "high"
 
 # ── Video generation ──────────────────────────────────────────────────────────
-VIDEO_MODEL = "grok-imagine-video-1.5-lite"
+VIDEO_MODEL = "grok-imagine-video-1.5"
 VIDEO_DURATION = 5                  # seconds  (1–15)
-VIDEO_RESOLUTION = "480p"          # "480p" | "720p" | "1080p"
+VIDEO_RESOLUTION = "720p"          # "480p" | "720p" | "1080p"
 _raw_video_prompt_mode = os.environ.get("VIDEO_PROMPT_MODE", "analyzed").strip().lower()
 VIDEO_PROMPT_MODE = _raw_video_prompt_mode if _raw_video_prompt_mode in ("analyzed", "simple") else "analyzed"
 SIMPLE_VIDEO_PROMPT = (

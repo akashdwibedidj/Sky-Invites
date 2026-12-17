@@ -89,12 +89,6 @@ export function PricingPage() {
       }))
     : FALLBACK_PACKS;
 
-  const handleNotifyIndividuals = () => {
-    navigate('/');
-    window.setTimeout(() => {
-      document.getElementById('waitlist')?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
-  };
 
   const handleTalkToUsBusiness = () => {
     navigate('/business');
@@ -272,7 +266,6 @@ export function PricingPage() {
           <div className="mt-12">
             <PricingCards
               tiers={individualTiers}
-              onNotifyClick={handleNotifyIndividuals}
               onBuyClick={handleBuyClick}
               buyingPackId={buyingPackId}
             />

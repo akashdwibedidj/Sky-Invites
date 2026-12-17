@@ -54,6 +54,7 @@ class UserOut(BaseModel):
     email: str
     accountType: Optional[str] = None
     isAdmin: bool = False
+    isActive: bool = True
 
 
 class AuthResponse(BaseModel):
@@ -81,7 +82,7 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     with get_session() as session:
         user = session.query(User).filter(User.id == user_id).first()
-        if not user:
+        if not user or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
         # Detach from session so it's usable after the context manager exits
         session.expunge(user)
@@ -104,6 +105,7 @@ def _user_out(user: "User") -> UserOut:
         email=user.email,
         accountType=user.account_type,
         isAdmin=bool(getattr(user, "is_admin", False)),
+        isActive=bool(getattr(user, "is_active", True)),
     )
 
 
@@ -162,7 +164,7 @@ def login(request: Request, req: LoginRequest):
     email = req.email.strip().lower()
     with get_session() as session:
         user = session.query(User).filter(User.email == email).first()
-        if not user:
+        if not user or not user.is_active:
             # Constant-time dummy check to avoid timing attacks
             verify_password("__dummy__", "$argon2id$v=19$m=65536,t=3,p=4$dummysalt1234$dummyhash1234")
             raise _INVALID_CREDS
@@ -195,12 +197,16 @@ def google_login(request: Request, req: GoogleAuthRequest):
         # 1. Existing account with same google_id
         user = session.query(User).filter(User.google_id == google_id).first()
         if user:
+            if not user.is_active:
+                raise _INVALID_CREDS
             session.expunge(user)
             return _auth_response(user)
 
         # 2. Existing email/password account → link Google, clear password
         user = session.query(User).filter(User.email == email).first()
         if user:
+            if not user.is_active:
+                raise _INVALID_CREDS
             user.google_id = google_id
             user.password_hash = None  # per spec: clear password on link
             session.flush()

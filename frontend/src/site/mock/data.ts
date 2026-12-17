@@ -29,11 +29,6 @@ export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = COPY.howItWorksSteps;
 export const FEATURES: FeatureItem[] = COPY.featuresList;
 
 /**
- * Keep null/hidden unless populated by real live backend data.
- */
-export const WAITLIST_INITIAL_COUNT: number | null = null;
-
-/**
  * Individuals pricing tier: Free Invite only.
  */
 export const PRICING_TIERS: PricingTier[] = COPY.individualPlans;
